@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: haulcast-spotter-midunp
+    runtime: docker
+    plan: free
+    healthCheckPath: /health

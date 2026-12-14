@@ -1,0 +1,82 @@
+# HaulCast
+
+A React and Django trip planner that compares road routes using weather at the time a driver is expected to reach each checkpoint.
+
+![Chicago to Detroit with simulated weather and three road alternatives](docs/preview.png)
+
+**Try it** • Open the app and select Route A. Its purple checkpoint shows why the fastest route is excluded. Change the load from 32,000 to 30,000 lb and press **Sample trip** again. The same wind now produces Severe instead of No Travel. Press **Compare live routes** for current forecasts.
+
+The sample uses stored OSRM paths through the Great Lakes region and a moving, simulated storm. It resets departure to about one hour from now and preserves load and spacing. The map still needs an internet connection for street tiles. Live failures never substitute sample data.
+
+## Run locally
+
+Use Python 3.14 and Node 24. No database, API keys or separate frontend server are required. From the repository root in PowerShell, run
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+npm ci
+npm run build
+.venv\Scripts\python server.py
+```
+
+Open [localhost on port 8123](http://127.0.0.1:8123). On macOS or Linux use `.venv/bin/python` for the virtual environment. Rebuild and restart after editing the frontend. WhiteNoise indexes the compiled assets at startup.
+
+For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 haulcast`.
+
+## Plan a trip
+
+1. Enter US cities, preferably with a state, such as Chicago, IL and Detroit, MI. Check the resolved names above the route cards. The first matching geocoding result wins.
+2. Enter departure in the browser's local time within the next 48 hours. Load is whole pounds from 0 to 200,000. This input bound is a validation choice, not a legal weight limit.
+3. Choose 10, 25 or 50 miles. Select **Compare live routes**. Select a card or route line to highlight it. Expand its checkpoint list or select a dot to inspect ETA, wind, rain and snow.
+4. Move the slider. The colored wash shows load-adjusted forecast risk at one common instant, from now through +48 hours. Dots and ranking remain tied to arrival times. Colored bars show the mileage share in each risk category.
+
+## How a comparison works
+
+`GET /api/plan` takes `origin`, `destination`, `departure` (Unix seconds), `load`, `spacing` and optional `demo=1`. The JSON contains resolved names, a time anchor, route geometry, checkpoint observations, mileage by risk, 49 heat frames per location and the recommended route ID. A null ID means every option is blocked. Invalid input or upstream failures return a JSON error. `GET /health` checks the web process without consuming provider quota.
+
+| Stage | Implementation |
+| --- | --- |
+| Resolve and route | [providers.py](providers.py) uses Open-Meteo geocoding and OSRM driving routes. If alternatives are scarce, it requests up to four paths via offset midpoints. It rejects near-duplicates above 92% Jaccard overlap of 0.01° coordinate cells and detours over 1.6 times the first route's distance. If fewer than three distinct paths remain, the UI reports the shortfall. |
+| Sample | [risk.py](risk.py) walks annotated road edges once. It interpolates position and elapsed time within the edge containing each mile target. It includes both endpoints and the final partial interval. Route totals normalize rounding in edge annotations. |
+| Forecast | [planner.py](planner.py) deduplicates positions at four decimal places and batches up to 40 coordinates per request. Wind at 10 m is interpolated between hours. Rain and snowfall use the accumulation for the hour containing the ETA, labeled by its ending time. Missing values fail the comparison. Trips ending beyond 156 hours are rejected. |
+| Compare | Each checkpoint owns half of each adjacent interval. Miles sum to route distance. Average risk is the sum of miles times severity divided by total miles. |
+| Render | [Map.jsx](src/Map.jsx) uses Leaflet and a canvas overlay. Slider updates schedule one repaint per animation frame without refetching weather or rebuilding paths. The wash blends nearby checkpoint colors. It does not measure conditions away from the road. |
+
+## Risk decisions
+
+| Level | Wind (mph) | Rain (in/hr) | Snow (in/hr) |
+| --- | --- | --- | --- |
+| Low · 0 | <25 | <0.10 | <0.5 |
+| Moderate · 1 | 25–<35 | 0.10–<0.25 | 0.5–<1 |
+| High · 2 | 35–<45 | 0.25–<0.50 | 1–<2 |
+| Severe · 3 | 45–<55 | 0.50–1 inclusive | 2–3 inclusive |
+| No Travel · 4 | ≥55 | >1 | >3 |
+
+Shared precipitation boundaries go to the higher category except where the specification explicitly uses a strict greater-than sign. Wind from 35 to under 45 mph becomes Severe above 40,000 lb. From 45 to under 55 mph it becomes No Travel above 30,000 lb. The worst of all three hazards wins.
+
+A single No Travel observation excludes a route. Among eligible routes, minimize the tuple **(Severe miles, High miles, average risk, seconds)** in that order. Equal tuples preserve provider order. For example, a 30-mile route with levels 0, 2 and 3 at miles 0, 25 and 30 has 12.5 Low miles, 15 High miles and 2.5 Severe miles. Its score is (30 + 7.5) / 30 = 1.25.
+
+## Verify
+
+Activate the virtual environment so Playwright can launch Python. Run the following after building the app.
+
+```powershell
+.venv\Scripts\Activate.ps1
+python -m unittest -v
+npx playwright install chromium
+npm test
+```
+
+Browser tests start a separate server on port 18927. To use installed Chrome set `$env:BROWSER_CHANNEL='chrome'`. Set `$env:LIVE='1'` to include the network-dependent Chicago–Detroit smoke test. CI runs deterministic checks on pushes and pull requests. The live check depends on provider availability and the number of alternatives returned.
+
+## Deploy
+
+Use [Render Blueprints](https://dashboard.render.com/blueprints) with this repository and [render.yaml](render.yaml), or deploy the Dockerfile as a web service. The container listens on `HOST=0.0.0.0` and honors `PORT`. Set `ALLOWED_HOSTS` to a comma-separated host list for another domain. Verify the deployed health endpoint and a live trip in a private window before sharing.
+
+## Data and limits
+
+- Roads and sample geometry © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), routed with [OSRM](https://project-osrm.org/docs/v5.24.0/api/). Map tiles © OpenStreetMap contributors. This is an assessment prototype. The driving profile does not enforce truck dimensions, bridge limits, traffic, rest periods or road closures.
+- Weather and geocoding by [Open-Meteo](https://open-meteo.com/en/docs), locations from [GeoNames](https://www.geonames.org/). Forecast risk follows the supplied rubric. It is not a clearance to travel.
+- Cities go to the geocoder, coordinates to routing and weather services, and viewport tile requests to OpenStreetMap. Load is scored on the Django server. GET parameters may appear in access logs.
+- Single-process memory caching lasts 24 hours for city lookups, one hour for roads and ten minutes for weather. Routing requests start at least 1.1 seconds apart per process. Public demo services can throttle or fail. For sustained use, configure a dedicated router via `OSRM_URL`, provision weather and tile capacity, and add shared rate limiting.

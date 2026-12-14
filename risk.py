@@ -1,6 +1,6 @@
 """Pure scoring and sampling functions. Coordinates follow GeoJSON (lon, lat)."""
 
-from math import ceil
+from math import ceil, isfinite
 
 MILE = 1609.344
 
@@ -36,9 +36,17 @@ def sample(route, spacing):
     ]
     if len(edges) + 1 != len(coords) or not edges:
         raise ValueError("Incomplete route geometry.")
-    miles = route["distance"] / MILE
-    scale = sum(d for d, t in edges) / miles
-    time_scale = route["duration"] / sum(t for d, t in edges)
+    totals = (route["distance"], route["duration"])
+    distance_total = sum(d for d, _ in edges)
+    duration_total = sum(t for _, t in edges)
+    if any(
+        not isfinite(v) or v <= 0 for v in (*totals, distance_total, duration_total)
+    ) or any(d < 0 or t < 0 for d, t in edges):
+        raise ValueError("Invalid route distance or duration.")
+    # Normalize sub-millimeter conversion noise before counting intervals.
+    miles = round(route["distance"] / MILE, 9)
+    scale = distance_total / miles
+    time_scale = route["duration"] / duration_total
     j = 0
     distance = seconds = 0
     for i in range(ceil(miles / spacing)):

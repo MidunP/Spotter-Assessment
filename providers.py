@@ -4,6 +4,7 @@ import hashlib
 import math
 import os
 import time
+from decimal import Decimal
 from threading import Lock
 import requests
 from django.core.cache import cache
@@ -13,7 +14,7 @@ lock = Lock()
 last_request = 0
 
 
-def fetch(url, params, service, ttl):
+def fetch(url, params, service, ttl, *, parse=None):
     global last_request
 
     key = hashlib.sha256(str((url, params)).encode()).hexdigest()
@@ -39,6 +40,9 @@ def fetch(url, params, service, ttl):
         raise ValueError(
             f"{service} unavailable. Retry shortly or open the sample trip."
         ) from e
+    # A malformed HTTP 200 must not poison retries for the entire cache TTL.
+    if parse is not None:
+        result = parse(result)
     cache.set(key, result, ttl)
     return result
 
@@ -111,12 +115,40 @@ def alternatives(a, b):
     for k in (0.16, -0.16, 0.28, -0.28):
         via = [x + dx / 2 - dy * k, y + dy / 2 + dx * k]
         try:
-            add(road([a, via, b])[0])
+            detour = road([a, via, b])
+            if detour:
+                add(detour[0])
         except ValueError:
             continue
         if len(routes) == 3:
             break
     return routes
+
+
+def parse_forecasts(rows, batch):
+    """Match each location explicitly. Open-Meteo can omit ID zero."""
+    if isinstance(rows, dict):
+        rows = [rows]
+    parsed = {}
+    try:
+        indexed = any("location_id" in row for row in rows)
+        seen = set()
+        for position, row in enumerate(rows):
+            index = row.get("location_id", 0) if indexed else position
+            if index in seen or not 0 <= index < len(batch):
+                raise ValueError
+            seen.add(index)
+            h = row["hourly"]
+            values = zip(h["wind_speed_10m"], h["rain"], h["snowfall"], strict=True)
+            series = dict(zip(h["time"], values, strict=True))
+            if not series or len(series) != len(h["time"]):
+                raise ValueError
+            parsed[tuple(batch[index])] = series
+        if len(seen) != len(batch):
+            raise ValueError
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ValueError("Incomplete forecast response. Please retry.") from exc
+    return parsed
 
 
 def forecasts(points, hours):
@@ -133,18 +165,15 @@ def forecasts(points, hours):
             wind_speed_unit="mph",
             precipitation_unit="inch",
         )
-        rows = fetch("https://api.open-meteo.com/v1/forecast", params, "Forecast", 600)
-        if isinstance(rows, dict):
-            rows = [rows]
-        for point, row in zip(batch, rows, strict=True):
-            h = row["hourly"]
-            result[tuple(point)] = dict(
-                zip(
-                    h["time"],
-                    zip(h["wind_speed_10m"], h["rain"], h["snowfall"], strict=True),
-                    strict=True,
-                )
+        result.update(
+            fetch(
+                "https://api.open-meteo.com/v1/forecast",
+                params,
+                "Forecast",
+                600,
+                parse=lambda rows: parse_forecasts(rows, batch),
             )
+        )
     return result
 
 
@@ -157,7 +186,10 @@ def at(series, stamp):
         start = series[lower][0]
         if not all(math.isfinite(v) and v >= 0 for v in (wind, start, rain, snow)):
             raise TypeError
-        return (start + (wind - start) * (stamp - lower) / 3600, rain, snow)
+        # Preserve decimal provider values at exact risk boundaries.
+        elapsed = stamp - lower
+        weighted = Decimal(str(start)) * (3600 - elapsed) + Decimal(str(wind)) * elapsed
+        return (float(weighted / 3600), rain, snow)
     except (KeyError, TypeError):
         raise ValueError(
             "Incomplete hourly coverage. Choose an earlier departure or retry."

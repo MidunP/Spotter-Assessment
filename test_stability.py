@@ -52,7 +52,7 @@ class StabilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "route"):
             list(sample(r, 50))
 
-    @patch("providers.road", side_effect=[[fixture()], [], [], [], []])
+    @patch("providers.road", side_effect=[[fixture()], [], [], [], [], []])
     def test_empty_detours_keep_primary(self, road):
         self.assertEqual(len(alternatives([0, 0], [10, 0])), 1)
 

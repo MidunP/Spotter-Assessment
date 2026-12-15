@@ -128,3 +128,61 @@ class ApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("routes", response.json())
+
+    @patch("planner.alternatives")
+    @patch("planner.locate", side_effect=[((1, 2), "Start"), ((3, 4), "End")])
+    def test_staged_forecast(self, locate, roads):
+        import json
+        from pathlib import Path
+
+        roads.return_value = json.loads(Path("example.json").read_text())
+        trip = self.client.get(
+            "/api/plan",
+            {
+                **self.params,
+                "demo": 0,
+                "mode": "roads",
+                "origin": "Start",
+                "destination": "End",
+            },
+        ).json()
+        self.assertIsNone(trip["best"])
+        start = trip["now"] // 3600 * 3600
+        n = trip["hours"] + 2
+        hourly = dict(
+            time=[start + i * 3600 for i in range(n)],
+            wind_speed_10m=[45] * n,
+            rain=[0] * n,
+            showers=[0] * n,
+            snowfall=[0] * n,
+        )
+        units = dict(
+            wind_speed_10m="mp/h", rain="inch", showers="inch", snowfall="inch"
+        )
+        rows = [
+            dict(point=p, hourly=hourly, hourly_units=units) for p in trip["locations"]
+        ]
+
+        def submit(token=trip["token"]):
+            return self.client.post(
+                "/api/score",
+                dict(token=token, rows=rows),
+                content_type="application/json",
+            )
+
+        result = submit().json()
+        self.assertIsNone(result["best"])
+        self.assertEqual(result["heat"][0]["levels"], [4] * 49)
+        hourly["wind_speed_10m"] = [10] * n
+        self.assertIsNotNone(submit().json()["best"])
+        self.assertEqual(submit("x" * 32).status_code, 410)
+        rows.reverse()
+        self.assertEqual(submit().status_code, 422)
+        rows.reverse()
+        units["rain"] = "mm"
+        self.assertEqual(submit().status_code, 422)
+        units["rain"] = "inch"
+        hourly["rain"][-1] = None
+        self.assertEqual(submit().status_code, 422)
+        hourly["rain"].pop()
+        self.assertEqual(submit().status_code, 422)

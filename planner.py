@@ -15,7 +15,9 @@ def synthetic(point, hour):
     return round(14 + 35 * storm, 1), round(0.34 * storm, 3), 0
 
 
-def plan(origin, destination, departure, load, spacing, demo=False):
+def plan(
+    origin, destination, departure, load, spacing, demo=False, *, roads_only=False
+):
     now = int(time())
     if spacing not in (10, 25, 50) or not 0 <= load <= 200000:
         raise ValueError("Choose a valid interval and load (0–200,000 lb).")
@@ -57,59 +59,55 @@ def plan(origin, destination, departure, load, spacing, demo=False):
                 miles=points[-1]["mile"],
             )
         )
-    # Roads remain useful during forecast outages. Never expose a partial score.
-    try:
-        data = {} if demo else forecasts(list(locations), hours)
-
-        def weather(point, stamp):
-            return (
-                synthetic(point, (stamp - now) / 3600)
-                if demo
-                else at(data[point], stamp)
-            )
-
-        for route in routes:
-            for p in route["points"]:
-                values = weather(p["coord"], p["eta"])
-                p.update(weather=values, risk=classify(*values, load))
-            route.update(summarize(route["points"]))
-        heat = [
-            dict(
-                coord=p,
-                levels=[classify(*weather(p, now + h * 3600), load) for h in range(49)],
-            )
-            for p in locations
-        ]
-    except ProviderError as exc:
-        for route in routes:
-            for field in ("exposure", "average", "peak"):
-                route.pop(field, None)
-            for point in route["points"]:
-                point.pop("risk", None)
-                point.pop("weather", None)
-        return dict(
-            routes=routes,
-            ranking=[],
-            best=None,
-            heat=[],
-            now=now,
-            names=names,
-            demo=False,
-            load=load,
-            spacing=spacing,
-            departure=departure,
-            weatherError=str(exc),
-        )
-    ranking = ranked_ids(routes)
-    return dict(
+    trip = dict(
         routes=routes,
-        ranking=ranking,
-        best=ranking[0] if ranking else None,
-        heat=heat,
         now=now,
         names=names,
         demo=demo,
         load=load,
         spacing=spacing,
         departure=departure,
+        locations=list(locations),
+        hours=hours,
     )
+    if roads_only and not demo:
+        return trip
+    try:
+        data = {} if demo else forecasts(list(locations), hours)
+        return score_trip(trip, data)
+    except ProviderError as exc:
+        return dict(**trip, ranking=[], best=None, heat=[], weatherError=str(exc))
+
+
+def score_trip(trip, data):
+    """Score a complete weather snapshot without mutating the unscored itinerary."""
+    load = trip["load"]
+    now = trip["now"]
+
+    def weather(point, stamp):
+        if trip["demo"]:
+            return synthetic(point, (stamp - now) / 3600)
+        return at(data[point], stamp)
+
+    routes = []
+    for route in trip["routes"]:
+        points = []
+        for p in route["points"]:
+            values = weather(p["coord"], p["eta"])
+            points.append(dict(**p, weather=values, risk=classify(*values, load)))
+        routes.append({**route, "points": points, **summarize(points)})
+    heat = [
+        dict(
+            coord=p,
+            levels=[classify(*weather(p, now + h * 3600), load) for h in range(49)],
+        )
+        for p in trip["locations"]
+    ]
+    ranking = ranked_ids(routes)
+    return {
+        **trip,
+        "routes": routes,
+        "heat": heat,
+        "ranking": ranking,
+        "best": ranking[0] if ranking else None,
+    }

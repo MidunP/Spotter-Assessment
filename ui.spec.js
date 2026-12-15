@@ -33,13 +33,25 @@ for (const width of [1440, 390]) {
 }
 test("live trip", async ({ page }) => {
   test.skip(!process.env.LIVE, "Uses public providers");
-  test.setTimeout(110000);
+  test.setTimeout(130000);
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (["/v1/forecast", "/api/score", "/api/plan"].includes(url.pathname))
+      console.log(url.pathname, response.status());
+  });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await expect(page.locator(".card")).toHaveCount(3);
   await page.getByText("Compare live routes").click();
-  await expect(page.locator(".badge")).toContainText("Live trip", {
-    timeout: 96000,
+  await expect(page.getByText("Compare live routes")).toBeEnabled({
+    timeout: 120000,
   });
+  expect(
+    await page.locator(".badge").innerText(),
+    await page
+      .getByRole("alert")
+      .allInnerTexts()
+      .then((messages) => messages.join(" ")),
+  ).toContain("Live trip");
   await expect(page.locator(".card")).toHaveCount(3);
   await page.waitForTimeout(1500);
   if (process.env.PREVIEW) await page.screenshot({ path: "../work/live.png" });
@@ -259,4 +271,62 @@ test("dense corridor frame times and hazard overlap", async ({ page }) => {
     p95: times[45],
   });
   await expect(page.locator(".time")).toContainText("+48h");
+});
+
+test("live roads with controlled weather, cache reuse and quota refusal", async ({
+  page,
+}) => {
+  test.skip(!process.env.ROADS, "Uses public routing");
+  test.setTimeout(150000);
+  let calls = 0,
+    limited = false;
+  await page.route("https://api.open-meteo.com/v1/forecast?*", (route) => {
+    calls++;
+    if (limited) return route.fulfill({ status: 429, json: { error: true } });
+    const params = new URL(route.request().url()).searchParams;
+    const n = Number(params.get("forecast_hours")) + 2;
+    const start = Math.floor(Date.now() / 3600000) * 3600 - 7200;
+    const rows = params
+      .get("latitude")
+      .split(",")
+      .map((_, i) => ({
+        location_id: i || undefined,
+        hourly_units: {
+          wind_speed_10m: "mp/h",
+          rain: "inch",
+          showers: "inch",
+          snowfall: "inch",
+        },
+        hourly: {
+          time: Array.from({ length: n }, (_, j) => start + 3600 * j),
+          wind_speed_10m: Array(n).fill(12),
+          rain: Array(n).fill(0),
+          showers: Array(n).fill(0),
+          snowfall: Array(n).fill(0),
+        },
+      }));
+    return route.fulfill({
+      json: rows.length === 1 ? rows[0] : rows.reverse(),
+    });
+  });
+  const compare = page.getByText("Compare live routes");
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".card")).toHaveCount(3);
+  await compare.click();
+  await expect(page.locator(".badge")).toContainText("Live trip", {
+    timeout: 90000,
+  });
+  const first = calls;
+  expect(first).toBeGreaterThan(0);
+  await compare.click();
+  await expect(compare).toBeEnabled();
+  expect(calls).toBe(first);
+  limited = true;
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(page.locator(".card")).toHaveCount(3);
+  await compare.click();
+  await expect(page.getByRole("alert")).toContainText("request limit reached");
+  await expect(page.locator(".badge")).toContainText("Roads only");
+  await expect(page.locator("input[type=range]")).toHaveCount(0);
+  await expect(page.getByText("Recommended", { exact: true })).toHaveCount(0);
 });

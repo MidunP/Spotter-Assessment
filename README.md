@@ -39,9 +39,16 @@ For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 
 | --- | --- |
 | Resolve and route | [providers.py](providers.py) uses Open-Meteo geocoding and OSRM driving routes. If alternatives are scarce, it requests up to four paths via offset midpoints. Alternatives are filtered when over 92% of the shorter path's distance uses identical road edges, over 5% of candidate distance repeats an edge, or total length exceeds 1.6 times the first route. These are heuristics. Divided roads can have distinct geometry. If fewer than three distinct paths remain, the UI reports the shortfall. |
 | Sample | [risk.py](risk.py) walks annotated road edges once. It interpolates position and elapsed time within the edge containing each mile target. It includes both endpoints and the final partial interval. Route totals normalize rounding in edge annotations. |
-| Forecast | [planner.py](planner.py) deduplicates positions at four decimal places and batches up to 40 coordinates per request. Wind at 10 m is interpolated between hours. Liquid rain combines the provider’s separate rain and shower fields using decimal addition. Snowfall stays separate. Both use the accumulation for the hour containing the ETA, labeled by its ending time. Missing values fail the comparison. Trips ending beyond 156 hours are rejected. |
+| Forecast | [planner.py](planner.py) deduplicates positions at four decimal places and [forecast.js](src/forecast.js) batches up to 40 coordinates per request. Wind at 10 m is interpolated between hours. Liquid rain combines the provider’s separate rain and shower fields using decimal addition. Snowfall stays separate. Both use the accumulation for the hour containing the ETA, labeled by its ending time. Missing values fail the comparison. Trips ending beyond 156 hours are rejected. |
 | Compare | Each checkpoint owns half of each adjacent interval. Miles sum to route distance. Average risk is the sum of miles times severity divided by total miles. |
 | Render | [Map.jsx](src/Map.jsx) uses Leaflet and a canvas overlay. Slider updates schedule one repaint per animation frame without refetching weather or rebuilding paths. The wash blends nearby checkpoint colors. Higher risk colors draw last. The wash does not measure conditions away from the road. |
+
+### Live data flow
+
+1. Django resolves the cities and samples the roads via `GET /api/plan?mode=roads`. It keeps the itinerary under a random token for five minutes in the single server process.
+2. The browser sends coordinates directly to Open-Meteo. The provider sees the browser IP. The load and trip token stay with Django. Validated hourly series can be reused in the same tab for ten minutes when coverage permits.
+3. `POST /api/score` accepts the token and ordered forecast rows. Django checks coordinates, units and hourly coverage, then scores the stored roads and load. Browser observations are untrusted and never shared across users. This validates structure, not provider authenticity.
+4. A quota refusal stops the comparison at roads and ETAs. Both the browser and the standalone GET API depend on Open-Meteo. Neither invents a recommendation during an outage.
 
 ## Risk decisions
 

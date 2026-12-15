@@ -131,7 +131,7 @@ class ReviewTests(unittest.TestCase):
         main = path([1, 2, 3, 4, 5])
         loop = path([1, 2, 7, 2, 3, 4, 5])
         other = path([1, 6, 3, 4, 5])
-        road.side_effect = [[main, main, loop, other], [], [], [], []]
+        road.side_effect = [[main, main, loop, other], [], [], [], [], []]
         self.assertEqual(alternatives([1, 0], [5, 0]), [main, other])
 
     def test_missing_showers_fail_closed(self):

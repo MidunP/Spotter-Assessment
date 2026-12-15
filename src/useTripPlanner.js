@@ -1,3 +1,4 @@
+import { scoreRoads } from "./forecast";
 import { useEffect, useState } from "react";
 import { jump, nextHour } from "./format";
 const initial = {
@@ -39,15 +40,17 @@ export function useTripPlanner() {
         departure: Math.floor(new Date(values.date) / 1000),
         demo: +demo,
       });
+      if (!demo) params.set("mode", "roads");
       params.delete("date");
       const response = await fetch("/api/plan?" + params, {
         signal: AbortSignal.timeout(95000),
       });
-      const data = await response.json();
+      let data = await response.json();
       if (!response.ok) {
         warn(data.error);
         return;
       }
+      if (data.token) data = await scoreRoads(data);
       pin(null);
       save({ ...data, inputs: values });
       select(data.best ?? 0);

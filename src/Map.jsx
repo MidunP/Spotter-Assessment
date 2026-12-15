@@ -146,6 +146,8 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
     canvas.style.zIndex = "-1";
     const ctx = canvas.getContext("2d");
     const brushes = colors.map(heatBrush);
+    const buckets = colors.map(() => []);
+    let previousHour;
     let frame,
       radius,
       visible = [];
@@ -153,6 +155,7 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
       const size = m.getSize();
       if (canvas.width !== size.x) canvas.width = size.x;
       if (canvas.height !== size.y) canvas.height = size.y;
+      previousHour = undefined;
       visible = [];
       L.DomUtil.setPosition(canvas, m.containerPointToLayerPoint([0, 0]));
       radius = Math.min(
@@ -182,9 +185,17 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
     function draw() {
       frame = null;
       if (canvas.hidden) return;
+      const hour = paint.current.hour;
+      // A stationary forecast needs no redraw, even when the clock changes.
+      if (
+        previousHour !== undefined &&
+        visible.every((p) => p.levels[previousHour] === p.levels[hour])
+      )
+        return;
+      previousHour = hour;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       // Paint danger last so lower-risk routes cannot cover it.
-      const buckets = colors.map(() => []);
+      for (const bucket of buckets) bucket.length = 0;
       for (const point of visible)
         buckets[point.levels[paint.current.hour]].push(point);
       for (const bucket of buckets)

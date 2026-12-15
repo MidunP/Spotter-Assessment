@@ -122,8 +122,15 @@ def alternatives(a, b):
         return []
     x, y = a
     dx, dy = b[0] - x, b[1] - y
-    for k in (0.16, -0.16, 0.28, -0.28):
-        via = [x + dx / 2 - dy * k, y + dy / 2 + dx * k]
+    # Try an earlier crossing before widening the corridor around the midpoint.
+    for fraction, k in (
+        (0.5, 0.16),
+        (0.5, -0.16),
+        (0.3, 0.16),
+        (0.5, 0.28),
+        (0.5, -0.28),
+    ):
+        via = [x + dx * fraction - dy * k, y + dy * fraction + dx * k]
         if not (-180 <= via[0] <= 180 and -90 <= via[1] <= 90):
             continue
         try:

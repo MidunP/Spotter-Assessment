@@ -51,7 +51,7 @@ class ReviewTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "state"):
             locate("Springfield")
-        self.assertEqual(locate("Springfield, IL")[0], [1, 1])
+        self.assertEqual(locate("Springfield, IL")[1], "Springfield, Illinois")
 
     def test_elapsed_time_over_dst_and_midnight(self):
         zone = ZoneInfo("America/Chicago")
@@ -138,3 +138,25 @@ class ReviewTests(unittest.TestCase):
         row = dict(hourly=dict(time=[0], wind_speed_10m=[10], rain=[0], snowfall=[0]))
         with self.assertRaises(ValueError):
             parse_forecasts(row, [(1, 2)])
+
+    @patch("planner.forecasts")
+    @patch("planner.alternatives")
+    def test_new_trip_survives_forecast_quota(self, roads, forecast):
+        from upstream import ProviderError
+        from planner import plan
+        from time import time
+        from pathlib import Path
+        import json
+
+        roads.return_value = json.loads(Path("example.json").read_text())
+        forecast.side_effect = ProviderError("Forecast limit reached.", 429)
+        trip = plan("New York, NY", "Newark, NJ", int(time()) + 60, 32000, 25)
+        self.assertEqual(trip["names"], ["New York, New York", "Newark, New Jersey"])
+        self.assertIsNone(trip["best"])
+        self.assertFalse(trip["heat"])
+        self.assertTrue(trip["weatherError"])
+        for route in trip["routes"]:
+            self.assertNotIn("peak", route)
+            self.assertTrue(
+                all("risk" not in p and "eta" in p for p in route["points"])
+            )

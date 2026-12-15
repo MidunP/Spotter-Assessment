@@ -19,6 +19,16 @@ function routeLabel(path, fraction) {
 }
 
 function popup(p, id) {
+  if (!p.weather)
+    return (
+      "Route " +
+      letter(id) +
+      " · Mile " +
+      p.mile.toFixed(1) +
+      "<br>ETA " +
+      clock(p.eta) +
+      "<br>Weather unavailable"
+    );
   const [wind, rain, snow] = p.weather;
   return (
     "<strong>Route " +
@@ -225,7 +235,7 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
             " · " +
             Math.round(r.miles) +
             " mi · " +
-            levels[r.peak],
+            (levels[r.peak] ?? "Unrated"),
         )
         .on("click", () => select(r.id))
         .addTo(group);
@@ -234,7 +244,7 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
           radius: chosen ? 6 : 4,
           color: "white",
           weight: 2,
-          fillColor: colors[p.risk],
+          fillColor: colors[p.risk] ?? "#64748b",
           fillOpacity: 1,
         })
           .bindPopup(popup(p, r.id))

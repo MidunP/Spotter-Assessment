@@ -76,11 +76,15 @@ function App() {
             <>
               <MapView {...{ trip, active, select, hour, heat, focus }} />
               <div className="badge">
-                {trip.demo
-                  ? "Sample · Simulated weather"
-                  : "Live trip · Forecast at " + clock(trip.now)}
+                {trip.weatherError
+                  ? "Roads only · Weather unavailable"
+                  : trip.demo
+                    ? "Sample · Simulated weather"
+                    : "Live trip · Forecast at " + clock(trip.now)}
               </div>
-              <ForecastPanel {...{ trip, hour, slide, heat, toggle }} />
+              {!trip.weatherError && (
+                <ForecastPanel {...{ trip, hour, slide, heat, toggle }} />
+              )}
               <a className="source" href="https://open-meteo.com/">
                 Open-Meteo
               </a>

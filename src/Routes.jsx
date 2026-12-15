@@ -68,8 +68,15 @@ export const Routes = React.memo(function Routes({
           Only {trip.routes.length} distinct option(s) available.
         </p>
       )}
-      {trip.best === null && (
-        <p role="alert">No Travel on every route. Change departure.</p>
+      {trip.weatherError ? (
+        <p role="alert">
+          {trip.weatherError} Showing roads and ETAs only. Risk and
+          recommendations are unavailable.
+        </p>
+      ) : (
+        trip.best === null && (
+          <p role="alert">No Travel on every route. Change departure.</p>
+        )
       )}
       {ordered.map((a) => (
         <React.Fragment key={a.id}>
@@ -91,7 +98,7 @@ export const Routes = React.memo(function Routes({
               )}
               <span className="status">
                 <i style={{ background: colors[a.peak] }} />
-                {levels[a.peak]}
+                {levels[a.peak] ?? "Unrated"}
               </span>
             </div>
             <div className="metrics">
@@ -101,23 +108,28 @@ export const Routes = React.memo(function Routes({
               </b>{" "}
               · {Math.round(a.miles)} mi · ETA {clock(a.points.at(-1).eta)}
             </div>
-            <div className="bar">
-              {a.exposure.map((d, i) => (
-                <div
-                  key={i}
-                  style={{
-                    width: (d / a.miles) * 100 + "%",
-                    background: colors[i],
-                  }}
-                />
-              ))}
-            </div>
-            <small>
-              {a.peak === 4
-                ? miles(a.exposure[4]) + " no travel mi"
-                : miles(a.exposure[3]) + " severe mi"}{" "}
-              · {miles(a.exposure[2])} high mi · Avg {a.average.toFixed(2)}/4
-            </small>
+            {!trip.weatherError && (
+              <>
+                <div className="bar">
+                  {a.exposure.map((d, i) => (
+                    <div
+                      key={i}
+                      style={{
+                        width: (d / a.miles) * 100 + "%",
+                        background: colors[i],
+                      }}
+                    />
+                  ))}
+                </div>
+                <small>
+                  {a.peak === 4
+                    ? miles(a.exposure[4]) + " no travel mi"
+                    : miles(a.exposure[3]) + " severe mi"}{" "}
+                  · {miles(a.exposure[2])} high mi · Avg {a.average.toFixed(2)}
+                  /4
+                </small>
+              </>
+            )}
             {a.id === trip.best && (
               <span className="why">
                 <ShieldCheck size={16} />
@@ -169,15 +181,17 @@ export const Routes = React.memo(function Routes({
             <div className="row">
               <b>
                 <i style={{ background: colors[p.risk] }} />
-                {levels[p.risk]} · mi {miles(p.mile)}
+                {levels[p.risk] ?? "Unrated"} · mi {miles(p.mile)}
               </b>
               {clock(p.eta)}
             </div>
-            <small>
-              Wind {measurement(p.weather[0], "wind")} mph · Rain{" "}
-              {measurement(p.weather[1], "rain")} · Snow{" "}
-              {measurement(p.weather[2], "snow")} in/hr
-            </small>
+            {p.weather && (
+              <small>
+                Wind {measurement(p.weather[0], "wind")} mph · Rain{" "}
+                {measurement(p.weather[1], "rain")} · Snow{" "}
+                {measurement(p.weather[2], "snow")} in/hr
+              </small>
+            )}
           </button>
         ))}
       </details>

@@ -1,61 +1,8 @@
-import React, { useState, useEffect } from "react";
-import {
-  CircleDot,
-  MapPin,
-  ArrowDownUp,
-  ArrowRight,
-  Route,
-  LoaderCircle,
-} from "lucide-react";
+import React from "react";
+import { ArrowDownUp, ArrowRight, Route, LoaderCircle } from "lucide-react";
 import { nextHour } from "./format";
 
-function CityField({ name, value, onChange }) {
-  const [choices, show] = useState([]);
-  const [editing, edit] = useState(false);
-  useEffect(() => {
-    show([]);
-    if (!editing || value.trim().length < 3 || value.includes(",")) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const response = await fetch(
-          "/api/cities?q=" + encodeURIComponent(value.trim()),
-          { signal: controller.signal },
-        );
-        if (response.ok) show((await response.json()).choices);
-      } catch {
-        /* Typing a city and state still works when suggestions are offline. */
-      }
-    }, 400);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [editing, value]);
-  return (
-    <>
-      {name === "origin" ? <CircleDot size={17} /> : <MapPin size={17} />}
-      <span>{name === "origin" ? "From" : "To"}</span>
-      <input
-        required
-        aria-label={name}
-        placeholder="US city, state"
-        maxLength={90}
-        value={value}
-        list={name + "-choices"}
-        autoComplete="off"
-        onFocus={() => edit(true)}
-        onBlur={() => edit(false)}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <datalist id={name + "-choices"}>
-        {choices.map((c) => (
-          <option value={c} key={c} />
-        ))}
-      </datalist>
-    </>
-  );
-}
+import CityField from "./CityField";
 
 export function TripForm({ form, set, trip, run, busy, error, warn }) {
   const changed =
@@ -88,7 +35,7 @@ export function TripForm({ form, set, trip, run, busy, error, warn }) {
       </div>
       <div className="places">
         {["origin", "destination"].map((k) => (
-          <label key={k}>
+          <div className="location" key={k}>
             <CityField
               name={k}
               value={form[k]}
@@ -97,7 +44,7 @@ export function TripForm({ form, set, trip, run, busy, error, warn }) {
                 set({ ...form, [k]: value });
               }}
             />
-          </label>
+          </div>
         ))}
         <button
           type="button"

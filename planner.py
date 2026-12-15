@@ -1,6 +1,7 @@
 """Build one comparison. The slider and the ETA assessment have separate clocks."""
 
 import json
+from upstream import ProviderError
 import math
 from pathlib import Path
 from time import time
@@ -56,25 +57,49 @@ def plan(origin, destination, departure, load, spacing, demo=False):
                 miles=points[-1]["mile"],
             )
         )
-    data = {} if demo else forecasts(list(locations), hours)
+    # Roads remain useful during forecast outages. Never expose a partial score.
+    try:
+        data = {} if demo else forecasts(list(locations), hours)
 
-    def weather(point, stamp):
-        return (
-            synthetic(point, (stamp - now) / 3600) if demo else at(data[point], stamp)
-        )
+        def weather(point, stamp):
+            return (
+                synthetic(point, (stamp - now) / 3600)
+                if demo
+                else at(data[point], stamp)
+            )
 
-    for route in routes:
-        for p in route["points"]:
-            values = weather(p["coord"], p["eta"])
-            p.update(weather=values, risk=classify(*values, load))
-        route.update(summarize(route["points"]))
-    heat = [
-        dict(
-            coord=p,
-            levels=[classify(*weather(p, now + h * 3600), load) for h in range(49)],
+        for route in routes:
+            for p in route["points"]:
+                values = weather(p["coord"], p["eta"])
+                p.update(weather=values, risk=classify(*values, load))
+            route.update(summarize(route["points"]))
+        heat = [
+            dict(
+                coord=p,
+                levels=[classify(*weather(p, now + h * 3600), load) for h in range(49)],
+            )
+            for p in locations
+        ]
+    except ProviderError as exc:
+        for route in routes:
+            for field in ("exposure", "average", "peak"):
+                route.pop(field, None)
+            for point in route["points"]:
+                point.pop("risk", None)
+                point.pop("weather", None)
+        return dict(
+            routes=routes,
+            ranking=[],
+            best=None,
+            heat=[],
+            now=now,
+            names=names,
+            demo=False,
+            load=load,
+            spacing=spacing,
+            departure=departure,
+            weatherError=str(exc),
         )
-        for p in locations
-    ]
     ranking = ranked_ids(routes)
     return dict(
         routes=routes,

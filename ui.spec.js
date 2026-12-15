@@ -192,21 +192,34 @@ test("short routes remain labeled, thresholds read correctly and blocked trips h
   await expect(page.locator(".point").first()).toContainText("＜55 mph");
 });
 
-test("city choices include state and keep the selected value", async ({
-  page,
-}) => {
-  await page.route("**/api/cities?*", (route) =>
-    route.fulfill({
-      json: { choices: ["Springfield, Missouri", "Springfield, Illinois"] },
-    }),
-  );
-  await page.goto("/", { waitUntil: "domcontentloaded" });
-  await page.getByLabel("origin").fill("Springfield");
-  await expect(page.locator("#origin-choices option")).toHaveCount(2);
-  await page.getByLabel("origin").fill("Springfield, Illinois");
-  await page.getByLabel("destination").focus();
-  await expect(page.getByLabel("origin")).toHaveValue("Springfield, Illinois");
-});
+for (const width of [390, 1440]) {
+  test("city search and state drilldown " + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const origin = page.getByLabel("origin", { exact: true });
+    await origin.fill("ne");
+    await expect(
+      page.getByRole("option", { name: "New York, New York" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("option", { name: /New Jersey See cities/ }),
+    ).toBeVisible();
+    await origin.press("ArrowDown");
+    await origin.press("Enter");
+    await expect(origin).toHaveValue("New York, New York");
+    const dest = page.getByLabel("destination", { exact: true });
+    await dest.fill("ne");
+    await page.getByRole("option", { name: /New Jersey See cities/ }).click();
+    await page.getByRole("option", { name: "Newark, New Jersey" }).click();
+    await expect(dest).toHaveValue("Newark, New Jersey");
+    await origin.fill("newyork");
+    await expect(
+      page.getByRole("option", { name: "New York, New York" }),
+    ).toBeVisible();
+    await origin.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+  });
+}
 
 test("dense corridor frame times and hazard overlap", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

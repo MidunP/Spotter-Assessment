@@ -109,7 +109,7 @@ h2 {
   margin: 6px 0;
   color: #355dcc;
 }
-.places label + label {
+.location + .location label {
   color: #108366;
 }
 .places button {
@@ -654,5 +654,63 @@ body:has(.expand[aria-pressed="true"]) {
   main:has(.expand[aria-pressed="true"]) .legend,
   main:has(.expand[aria-pressed="true"]) .ticks {
     display: none;
+  }
+}
+.location {
+  position: relative;
+}
+.suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: white;
+  z-index: 12;
+  box-shadow: 0 10px 26px #12274726;
+  border: 1px solid #ced9ea;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.suggestions ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: min(275px, 38dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.suggestions li,
+.suggestions small {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.suggestions li {
+  min-height: 43px;
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 14px;
+  color: #173355;
+}
+.suggestions li svg {
+  color: #42649b;
+  flex-shrink: 0;
+}
+.suggestions li:hover,
+.suggestions [aria-selected="true"] {
+  background: #eaf1ff;
+  color: #1541af;
+}
+.suggestions small {
+  margin-left: auto;
+  gap: 3px;
+  color: #2454cb;
+}
+.suggestions p {
+  padding: 0 12px;
+}
+@media (max-width: 799px) {
+  .location:focus-within {
+    z-index: 8;
   }
 }

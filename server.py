@@ -11,6 +11,10 @@ from django.urls import path
 from django.views.decorators.http import require_GET
 from whitenoise import WhiteNoise
 from planner import plan
+from providers import cities
+from upstream import ProviderError
+from django.core.cache import cache
+import time
 
 DIST = Path(__file__).parent / "dist"
 settings.configure(
@@ -27,9 +31,34 @@ settings.configure(
 )
 
 
+def limited(request, category, maximum):
+    """Process-local fixed minute budget. Never trust arbitrary forwarded IP headers."""
+    key = f"limit:{category}:{request.META.get('REMOTE_ADDR')}:{int(time.time()//60)}"
+    cache.add(key, 0, timeout=65)
+    return cache.incr(key) > maximum
+
+
+@require_GET
+def search(request):
+    if limited(request, "city", 60):
+        return JsonResponse(
+            {"error": "City search limit reached. Retry in a minute."}, status=429
+        )
+    try:
+        return JsonResponse(
+            {"choices": list(cities(request.GET.get("q", "")[:90]))[:10]}
+        )
+    except ProviderError as exc:
+        return JsonResponse({"error": str(exc)}, status=exc.status)
+
+
 @require_GET
 def compare(request):
     q = request.GET
+    if q.get("demo") != "1" and limited(request, "plan", 12):
+        return JsonResponse(
+            {"error": "Trip request limit reached. Retry in a minute."}, status=429
+        )
     try:
         departure, load, spacing = [int(q[k]) for k in ("departure", "load", "spacing")]
     except (ValueError, KeyError):
@@ -45,6 +74,8 @@ def compare(request):
                 q.get("demo") == "1",
             )
         )
+    except ProviderError as e:
+        return JsonResponse({"error": str(e)}, status=e.status)
     except ValueError as e:
         return JsonResponse({"error": str(e)}, status=422)
     except Exception:
@@ -56,6 +87,7 @@ def compare(request):
 
 urlpatterns = [
     path("api/plan", compare),
+    path("api/cities", search),
     path("health", lambda r: JsonResponse({"ok": True})),
     path("", lambda r: FileResponse((DIST / "index.html").open("rb"))),
 ]

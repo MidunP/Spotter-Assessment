@@ -164,3 +164,86 @@ test("scrubbing all 49 hours reuses gradients and keeps ETA results stable", asy
   expect(plans).toBe(1);
   expect(counts.created).toBe(0);
 });
+
+test("short routes remain labeled, thresholds read correctly and blocked trips have no winner", async ({
+  page,
+}) => {
+  await page.route("**/api/plan?*", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    data.ranking = [];
+    data.best = null;
+    for (const r of data.routes) {
+      r.points = [r.points[0], r.points.at(-1)];
+      r.points[0].weather = [54.997, 0, 0];
+      r.points[0].risk = 3;
+      r.points[1].risk = 4;
+      r.peak = 4;
+    }
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".routePin")).toHaveCount(3);
+  await expect(page.getByRole("alert")).toContainText(
+    "No Travel on every route",
+  );
+  await expect(page.locator(".card strong")).toHaveCount(0);
+  await page.locator(".inspect").click();
+  await expect(page.locator(".point").first()).toContainText("＜55 mph");
+});
+
+test("city choices include state and keep the selected value", async ({
+  page,
+}) => {
+  await page.route("**/api/cities?*", (route) =>
+    route.fulfill({
+      json: { choices: ["Springfield, Missouri", "Springfield, Illinois"] },
+    }),
+  );
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByLabel("origin").fill("Springfield");
+  await expect(page.locator("#origin-choices option")).toHaveCount(2);
+  await page.getByLabel("origin").fill("Springfield, Illinois");
+  await page.getByLabel("destination").focus();
+  await expect(page.getByLabel("origin")).toHaveValue("Springfield, Illinois");
+});
+
+test("dense corridor frame times and hazard overlap", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.route("**/api/plan?*", async (route) => {
+    const response = await route.fetch();
+    const data = await response.json();
+    // Simulate many forecast locations without sending quota-consuming requests.
+    data.heat = Array.from({ length: 600 }, (_, i) => ({
+      coord: [-87.6 + (i % 100) * 0.045, 41.5 + Math.floor(i / 100) * 0.19],
+      levels: Array.from({ length: 49 }, (_, h) => (i + h) % 5),
+    }));
+    await route.fulfill({ response, json: data });
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".card")).toHaveCount(3);
+  const times = await page.evaluate(async () => {
+    const slider = document.querySelector("input[type=range]");
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set;
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    const deltas = [];
+    let last = await frame();
+    for (let i = 1; i <= 48; i++) {
+      set.call(slider, String(i));
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      const t = await frame();
+      deltas.push(t - last);
+      last = t;
+    }
+    return deltas.sort((a, b) => a - b);
+  });
+  console.log("600 locations / frame interval ms", {
+    median: times[23],
+    p95: times[45],
+  });
+  await expect(page.locator(".time")).toContainText("+48h");
+});

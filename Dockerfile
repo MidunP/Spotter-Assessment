@@ -12,7 +12,7 @@ ENV HOST=0.0.0.0 PORT=8000 PYTHONDONTWRITEBYTECODE=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY --from=ui /app/dist dist
-COPY server.py planner.py providers.py risk.py example.json ./
+COPY upstream.py server.py planner.py providers.py risk.py example.json ./
 USER 10001
 EXPOSE 8000
 CMD ["python","server.py"]

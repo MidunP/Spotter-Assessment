@@ -19,7 +19,7 @@ def fixture():
 
 
 class StabilityTests(unittest.TestCase):
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_hourly_limit_message(self, get):
         get.return_value.status_code = 429
         get.return_value.text = "Hourly API request limit exceeded."
@@ -56,22 +56,30 @@ class StabilityTests(unittest.TestCase):
     def test_empty_detours_keep_primary(self, road):
         self.assertEqual(len(alternatives([0, 0], [10, 0])), 1)
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_recovery_after_truncated_forecast(self, get):
-        row = {"hourly": dict(time=[0], wind_speed_10m=[10], rain=[0], snowfall=[0])}
+        row = {
+            "hourly": dict(
+                time=[0], wind_speed_10m=[10], rain=[0], showers=[0], snowfall=[0]
+            )
+        }
         get.return_value.json.side_effect = [[row], [row, row]]
         points = [(1, 2), (3, 4)]
         with self.assertRaises(ValueError):
             forecasts(points, 48)
         self.assertEqual(len(forecasts(points, 48)), 2)
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_out_of_order_locations(self, fetch):
         def row(index):
             return dict(
                 location_id=index,
                 hourly=dict(
-                    time=[0], wind_speed_10m=[10 + index], rain=[0], snowfall=[0]
+                    time=[0],
+                    wind_speed_10m=[10 + index],
+                    rain=[0],
+                    showers=[0],
+                    snowfall=[0],
                 ),
             )
 
@@ -102,6 +110,7 @@ class ForecastReuseTests(unittest.TestCase):
             time=[self.now + i * 3600 for i in range(hours)],
             wind_speed_10m=[None if self.missing else 45] * hours,
             rain=[0] * hours,
+            showers=[0] * hours,
             snowfall=[0] * hours,
         )
         response = Mock(status_code=200)
@@ -110,7 +119,7 @@ class ForecastReuseTests(unittest.TestCase):
         ]
         return response
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_overlapping_batches_and_longer_horizon(self, get):
         get.side_effect = self.response
         points = [(x, 40) for x in range(41)]
@@ -120,7 +129,7 @@ class ForecastReuseTests(unittest.TestCase):
         forecasts(points[:1], 48)
         self.assertEqual(self.counts, [40, 1, 1])
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_missing_hour_is_not_cached(self, get):
         get.side_effect = self.response
         self.missing = True
@@ -129,7 +138,7 @@ class ForecastReuseTests(unittest.TestCase):
         self.missing = False
         self.assertEqual(at(forecasts([(0, 0)], 48)[(0, 0)], self.now)[0], 45)
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_rescore_same_roads_without_refetching(self, get):
         import json
         from pathlib import Path
@@ -151,7 +160,7 @@ class ForecastReuseTests(unittest.TestCase):
         self.assertTrue(all(x["levels"] == [4] * 49 for x in after["heat"]))
         self.assertEqual(self.counts, [34])
 
-    @patch("providers.requests.get")
+    @patch("upstream.requests.get")
     def test_cache_expires_and_rechecks_wind(self, get):
         get.side_effect = self.response
         point = (1, 2)

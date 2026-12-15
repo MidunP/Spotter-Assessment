@@ -3,17 +3,20 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { LocateFixed, Maximize2, Minimize2 } from "lucide-react";
 
-export const levels = ["Low", "Moderate", "High", "Severe", "No Travel"];
-export const colors = ["#099574", "#eab51a", "#ef7625", "#db3649", "#842196"];
-export const clock = (t) =>
-  new Date(t * 1000).toLocaleString("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+import { letter, clock, levels, colors, measurement } from "./format";
 const latlng = ([x, y]) => [y, x];
-export const letter = (id) => "ABC"[id];
+function routeLabel(path, fraction) {
+  const distances = [0];
+  for (let i = 1; i < path.length; i++)
+    distances.push(
+      distances[i - 1] + L.latLng(path[i - 1]).distanceTo(path[i]),
+    );
+  const target = distances.at(-1) * fraction;
+  const i = distances.findIndex((n) => n >= target);
+  if (i <= 0) return path[0];
+  const ratio = (target - distances[i - 1]) / (distances[i] - distances[i - 1]);
+  return path[i].map((v, j) => path[i - 1][j] + ratio * (v - path[i - 1][j]));
+}
 
 function popup(p, id) {
   const [wind, rain, snow] = p.weather;
@@ -29,11 +32,11 @@ function popup(p, id) {
     '">' +
     levels[p.risk] +
     "</b><br>Wind " +
-    wind.toFixed(1) +
+    measurement(wind, "wind") +
     " mph<br>Rain " +
-    rain.toFixed(3) +
+    measurement(rain, "rain") +
     " in/hr<br>Snow " +
-    snow.toFixed(3) +
+    measurement(snow, "snow") +
     " in/hr"
   );
 }
@@ -170,10 +173,15 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
       frame = null;
       if (canvas.hidden) return;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const { x, y, levels } of visible) {
-        const brush = brushes[levels[paint.current.hour]];
-        ctx.drawImage(brush, x - radius, y - radius, 2 * radius, 2 * radius);
-      }
+      // Paint danger last so lower-risk routes cannot cover it.
+      const buckets = colors.map(() => []);
+      for (const point of visible)
+        buckets[point.levels[paint.current.hour]].push(point);
+      for (const bucket of buckets)
+        for (const { x, y, levels } of bucket) {
+          const brush = brushes[levels[paint.current.hour]];
+          ctx.drawImage(brush, x - radius, y - radius, 2 * radius, 2 * radius);
+        }
     }
     function refresh() {
       if (frame == null) frame = requestAnimationFrame(draw);
@@ -233,18 +241,18 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
           .addTo(group);
         markers.current[r.id + "-" + i] = marker;
       });
-      const mid = r.points[Math.floor(r.points.length / 2)];
-      if (r.points.length > 2)
-        L.marker(latlng(mid.coord), {
-          icon: L.divIcon({
-            className: "routePin " + (chosen ? "chosen" : ""),
-            html: letter(r.id) + " · " + Math.round(r.miles) + " mi",
-            iconSize: [85, 25],
-            iconAnchor: [42, 39],
-          }),
-        })
-          .on("click", () => select(r.id))
-          .addTo(group);
+      // Place labels by distance along the road even on two-checkpoint trips.
+      const mid = routeLabel(path, [0.38, 0.52, 0.66][r.id]);
+      L.marker(mid, {
+        icon: L.divIcon({
+          className: "routePin " + (chosen ? "chosen" : ""),
+          html: letter(r.id) + " · " + Math.round(r.miles) + " mi",
+          iconSize: [85, 25],
+          iconAnchor: [42, 39],
+        }),
+      })
+        .on("click", () => select(r.id))
+        .addTo(group);
     }
     const pts = trip.routes[active].points;
     [pts[0], pts.at(-1)].forEach((p, i) =>

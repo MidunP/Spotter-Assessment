@@ -26,7 +26,7 @@ For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 
 
 ## Plan a trip
 
-1. Enter US cities, preferably with a state, such as Chicago, IL and Detroit, MI. Check the resolved names above the route cards. The first matching geocoding result wins.
+1. Enter US cities, preferably with a state, such as Chicago, IL and Detroit, MI. Check the resolved names above the route cards. After three characters the form suggests matching US cities. State abbreviations and full state names work. Ambiguous results require a state. Same-name entries within one state use the first match.
 2. Enter departure in the browser's local time within the next 48 hours. Load is whole pounds from 0 to 200,000. This input bound is a validation choice, not a legal weight limit.
 3. Choose 10, 25 or 50 miles. Select **Compare live routes**. Select a card or route line to highlight it. Expand its checkpoint list or select a dot to inspect ETA, wind, rain and snow.
 4. Move the slider. The colored wash shows load-adjusted forecast risk at one common instant, from now through +48 hours. Dots and ranking remain tied to arrival times. Colored bars show the mileage share in each risk category.
@@ -37,11 +37,11 @@ For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 
 
 | Stage | Implementation |
 | --- | --- |
-| Resolve and route | [providers.py](providers.py) uses Open-Meteo geocoding and OSRM driving routes. If alternatives are scarce, it requests up to four paths via offset midpoints. It rejects near-duplicates above 92% Jaccard overlap of 0.01° coordinate cells and detours over 1.6 times the first route's distance. If fewer than three distinct paths remain, the UI reports the shortfall. |
+| Resolve and route | [providers.py](providers.py) uses Open-Meteo geocoding and OSRM driving routes. If alternatives are scarce, it requests up to four paths via offset midpoints. Alternatives are filtered when over 92% of the shorter path's distance uses identical road edges, over 5% of candidate distance repeats an edge, or total length exceeds 1.6 times the first route. These are heuristics. Divided roads can have distinct geometry. If fewer than three distinct paths remain, the UI reports the shortfall. |
 | Sample | [risk.py](risk.py) walks annotated road edges once. It interpolates position and elapsed time within the edge containing each mile target. It includes both endpoints and the final partial interval. Route totals normalize rounding in edge annotations. |
-| Forecast | [planner.py](planner.py) deduplicates positions at four decimal places and batches up to 40 coordinates per request. Wind at 10 m is interpolated between hours. Rain and snowfall use the accumulation for the hour containing the ETA, labeled by its ending time. Missing values fail the comparison. Trips ending beyond 156 hours are rejected. |
+| Forecast | [planner.py](planner.py) deduplicates positions at four decimal places and batches up to 40 coordinates per request. Wind at 10 m is interpolated between hours. Liquid rain combines the provider’s separate rain and shower fields using decimal addition. Snowfall stays separate. Both use the accumulation for the hour containing the ETA, labeled by its ending time. Missing values fail the comparison. Trips ending beyond 156 hours are rejected. |
 | Compare | Each checkpoint owns half of each adjacent interval. Miles sum to route distance. Average risk is the sum of miles times severity divided by total miles. |
-| Render | [Map.jsx](src/Map.jsx) uses Leaflet and a canvas overlay. Slider updates schedule one repaint per animation frame without refetching weather or rebuilding paths. The wash blends nearby checkpoint colors. It does not measure conditions away from the road. |
+| Render | [Map.jsx](src/Map.jsx) uses Leaflet and a canvas overlay. Slider updates schedule one repaint per animation frame without refetching weather or rebuilding paths. The wash blends nearby checkpoint colors. Higher risk colors draw last. The wash does not measure conditions away from the road. |
 
 ## Risk decisions
 
@@ -56,6 +56,13 @@ For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 
 Shared precipitation boundaries go to the higher category except where the specification explicitly uses a strict greater-than sign. Wind from 35 to under 45 mph becomes Severe above 40,000 lb. From 45 to under 55 mph it becomes No Travel above 30,000 lb. The worst of all three hazards wins.
 
 A single No Travel observation excludes a route. Among eligible routes, minimize the tuple **(Severe miles, High miles, average risk, seconds)** in that order. Equal tuples preserve provider order. For example, a 30-mile route with levels 0, 2 and 3 at miles 0, 25 and 30 has 12.5 Low miles, 15 High miles and 2.5 Severe miles. Its score is (30 + 7.5) / 30 = 1.25.
+
+## Reliability and code map
+
+- [upstream.py](upstream.py) shares identical in-flight requests within one process. It retries a connection failure, timeout or HTTP 502/503/504 once, unless the provider asks for a later retry. It never automatically retries a 429. Forecast failure stops scoring. There is no silent substitution of sample weather.
+- [server.py](server.py) serves the React build, city suggestions at `GET /api/cities?q=Springfield`, and comparisons. Per process and direct peer address, each minute allows 60 city lookups and 12 live comparisons. A reverse proxy can share a budget across clients. These are prototype safeguards. HTTP 400/422 indicate input problems, 429 signals limits, and 502/504 signal upstream failures. The health endpoint checks only the running service.
+- [useTripPlanner.js](src/useTripPlanner.js) keeps draft edits separate from displayed results. [TripForm](src/TripForm.jsx), [Routes](src/Routes.jsx) and [ForecastPanel](src/ForecastPanel.jsx) separate user input, ETA decisions and the forecast clock. [format.js](src/format.js) avoids rounding values across category boundaries. Route labels follow path distance even if only the endpoints are sampled.
+- The backend uses Unix timestamps with elapsed durations. The browser displays times in its own timezone. During a daylight-saving transition, local clock labels can skip or repeat.
 
 ## Verify
 

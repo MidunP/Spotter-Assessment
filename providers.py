@@ -34,6 +34,12 @@ def fetch(url, params, service, ttl, *, parse=None):
                 "User-Agent": "HaulCast/1.0 (github.com/MidunP/Spotter-Assessment)"
             },
         )
+        if response.status_code == 429 and service == "Forecast":
+            if "hourly api request limit" in response.text.lower():
+                raise ValueError(
+                    "Hourly forecast limit reached. Try again next hour or use Sample trip."
+                )
+            raise ValueError("Forecast request limit reached. Try later or use Sample trip.")
         response.raise_for_status()
         result = response.json()
     except requests.RequestException as e:

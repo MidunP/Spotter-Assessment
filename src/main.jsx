@@ -10,12 +10,17 @@ import {
   ChevronDown,
   Layers,
   ArrowDownUp,
+  CircleDot,
+  Timer,
+  ListOrdered,
+  MoveRight,
+  LoaderCircle,
 } from "lucide-react";
 import MapView, { clock, letter, levels, colors } from "./Map";
 import "./style.css";
 
-function nextHour() {
-  const d = new Date(Date.now() + 3600000);
+function nextHour(hours = 1) {
+  const d = new Date(Date.now() + hours * 3600000);
   return new Date(+d - d.getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 16);
@@ -31,10 +36,50 @@ const duration = (s) =>
   Math.floor(Math.round(s / 60) / 60) + "h " + (Math.round(s / 60) % 60) + "m";
 const miles = (n) => (n > 0 && n < 0.05 ? "<0.1" : +n.toFixed(1));
 
+function reason(trip) {
+  const best = trip.routes[trip.best];
+  const others = trip.routes.filter((a) => a.id !== trip.best && a.peak < 4);
+  if (!others.length)
+    return trip.routes.length === 1
+      ? "Only available route."
+      : "Every other route includes a No Travel checkpoint.";
+  const runner = others.sort(
+    (a, b) =>
+      a.exposure[3] - b.exposure[3] ||
+      a.exposure[2] - b.exposure[2] ||
+      a.average - b.average ||
+      a.seconds - b.seconds,
+  )[0];
+  const compared = " than Route " + letter(runner.id) + ".";
+  for (const i of [3, 2]) {
+    const diff = runner.exposure[i] - best.exposure[i];
+    if (diff > 0)
+      return (
+        miles(diff) +
+        " fewer " +
+        levels[i].toLowerCase() +
+        "-risk miles" +
+        compared
+      );
+  }
+  if (best.average < runner.average)
+    return "Lower average weather risk" + compared;
+  if (best.seconds < runner.seconds)
+    return "Same risk score, shorter drive" + compared;
+  return "Tied with Route " + letter(runner.id) + " on risk and time.";
+}
+
+function jump(target) {
+  document.querySelector(target)?.scrollIntoView({ block: "start" });
+}
+
 function Routes({ trip, active, select, focus }) {
   const r = trip.routes[active];
+  const ordered = [...trip.routes].sort(
+    (a, b) => Number(b.id === trip.best) - Number(a.id === trip.best),
+  );
   return (
-    <section>
+    <section id="results">
       <div className="row">
         <h2>Route comparison</h2>
         <small>
@@ -44,7 +89,10 @@ function Routes({ trip, active, select, focus }) {
       <p>
         {trip.names.join(" → ")}
         <br />
-        Depart {clock(trip.departure)}
+        {trip.demo ? "Sample � " : ""}Depart {clock(trip.departure)}
+        <button className="edit" onClick={() => jump("#planner")}>
+          Edit trip
+        </button>
       </p>
       {trip.routes.length < 3 && (
         <p role="alert">
@@ -54,47 +102,75 @@ function Routes({ trip, active, select, focus }) {
       {trip.best === null && (
         <p role="alert">No Travel on every route. Change departure.</p>
       )}
-      {trip.routes.map((a) => (
-        <button
-          key={a.id}
-          aria-pressed={active === a.id}
-          className="card"
-          onClick={() => select(a.id)}
-        >
-          <div className="row">
-            <b>Route {letter(a.id)}</b>
-            {trip.best === a.id && (
-              <strong>
-                <ShieldCheck size={14} /> Recommended
-              </strong>
+      {ordered.map((a) => (
+        <React.Fragment key={a.id}>
+          <button
+            key={a.id}
+            aria-pressed={active === a.id}
+            className="card"
+            onClick={() => {
+              select(a.id);
+              focus(null);
+            }}
+          >
+            <div className="row">
+              <b>Route {letter(a.id)}</b>
+              {trip.best === a.id && (
+                <strong>
+                  <ShieldCheck size={14} /> Recommended
+                </strong>
+              )}
+              <span className="status">
+                <i style={{ background: colors[a.peak] }} />
+                {levels[a.peak]}
+              </span>
+            </div>
+            <div className="metrics">
+              <b>
+                <Timer size={15} />
+                {duration(a.seconds)}
+              </b>{" "}
+              · {Math.round(a.miles)} mi · ETA {clock(a.points.at(-1).eta)}
+            </div>
+            <div className="bar">
+              {a.exposure.map((d, i) => (
+                <div
+                  key={i}
+                  style={{
+                    width: (d / a.miles) * 100 + "%",
+                    background: colors[i],
+                  }}
+                />
+              ))}
+            </div>
+            <small>
+              {a.peak === 4
+                ? miles(a.exposure[4]) + " no travel mi"
+                : miles(a.exposure[3]) + " severe mi"}{" "}
+              · {miles(a.exposure[2])} high mi · Avg {a.average.toFixed(2)}/4
+            </small>
+            {a.id === trip.best && (
+              <span className="why">
+                <ShieldCheck size={16} />
+                {reason(trip)}
+              </span>
             )}
-            <span className="status">
-              <i style={{ background: colors[a.peak] }} />
-              {levels[a.peak]}
-            </span>
-          </div>
-          <div className="metrics">
-            <b>{duration(a.seconds)}</b> · {Math.round(a.miles)} mi · ETA{" "}
-            {clock(a.points.at(-1).eta)}
-          </div>
-          <div className="bar">
-            {a.exposure.map((d, i) => (
-              <div
-                key={i}
-                style={{
-                  width: (d / a.miles) * 100 + "%",
-                  background: colors[i],
-                }}
-              />
-            ))}
-          </div>
-          <small>
-            {a.peak === 4
-              ? miles(a.exposure[4]) + " no travel mi"
-              : miles(a.exposure[3]) + " severe mi"}{" "}
-            · {miles(a.exposure[2])} high mi · Avg {a.average.toFixed(2)}/4
-          </small>
-        </button>
+          </button>
+          {a.id === active && (
+            <button
+              className="inspect"
+              onClick={(e) => {
+                e.stopPropagation();
+                const list = document.querySelector("#stops");
+                list.open = true;
+                jump("#stops");
+              }}
+            >
+              <ListOrdered size={15} /> View {a.points.length} checkpoints{" "}
+              <MoveRight size={15} />
+            </button>
+          )}
+        </React.Fragment>
       ))}
       <details>
         <summary>
@@ -106,7 +182,7 @@ function Routes({ trip, active, select, focus }) {
           Each checkpoint represents half the distance to its neighbors.
         </p>
       </details>
-      <details key={r.id}>
+      <details key={r.id} id="stops">
         <summary>
           Route {letter(r.id)} · {r.points.length} checkpoints{" "}
           <ChevronDown size={15} />
@@ -153,6 +229,20 @@ function App() {
     [error, warn] = useState(""),
     [busy, wait] = useState(false);
   async function run(demo, values = form) {
+    if (!demo) {
+      if (
+        values.origin.trim().toLowerCase() ===
+        values.destination.trim().toLowerCase()
+      ) {
+        warn("Choose two different cities.");
+        return;
+      }
+      const delay = +new Date(values.date) - Date.now();
+      if (delay < -300000 || delay > 48 * 3600000) {
+        warn("Choose a departure within 48 hours. Use Now to reset the time.");
+        return;
+      }
+    }
     wait(true);
     warn("");
     try {
@@ -171,10 +261,11 @@ function App() {
         return;
       }
       pin(null);
-      save(data);
+      save({ ...data, inputs: values });
       select(data.best ?? 0);
       slide(0);
       toggle(true);
+      if (!demo) requestAnimationFrame(() => jump("#results"));
     } catch {
       warn("Connection interrupted. Please try again.");
     } finally {
@@ -184,12 +275,17 @@ function App() {
   useEffect(() => {
     run(true);
   }, []);
+  const changed =
+    trip && Object.keys(initial).some((key) => form[key] !== trip.inputs[key]);
   const input = (key, type = "text", props = {}) => (
     <input
       required
       type={type}
       value={form[key]}
-      onChange={(e) => set({ ...form, [key]: e.target.value })}
+      onChange={(e) => {
+        warn("");
+        set({ ...form, [key]: e.target.value });
+      }}
       {...props}
     />
   );
@@ -222,18 +318,27 @@ function App() {
       <div className="layout">
         <aside>
           <form
+            id="planner"
             onSubmit={(e) => {
               e.preventDefault();
               run(false);
             }}
           >
-            <h2>
-              <Route size={19} /> Plan a trip
-            </h2>
+            <div className="row">
+              <h2>
+                <Route size={19} /> Plan a trip
+              </h2>
+              <small>US cities · Next 48h</small>
+            </div>
             <div className="places">
               {["origin", "destination"].map((k) => (
                 <label key={k}>
-                  <MapPin size={16} />
+                  {k === "origin" ? (
+                    <CircleDot size={17} />
+                  ) : (
+                    <MapPin size={17} />
+                  )}
+                  <span>{k === "origin" ? "From" : "To"}</span>
                   {input(k, "text", {
                     "aria-label": k,
                     placeholder: "US city, state",
@@ -263,8 +368,23 @@ function App() {
                 Load (lb){input("load", "number", { min: 0, max: 200000 })}
               </label>
             </div>
+            <div className="quick">
+              <small>Depart</small>
+              {[0, 1, 3, 6].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => {
+                    warn("");
+                    set({ ...form, date: nextHour(n) });
+                  }}
+                >
+                  {n ? "+" + n + "h" : "Now"}
+                </button>
+              ))}
+            </div>
             <div className="row">
-              Checkpoints
+              Check every
               <div className="segments">
                 {[10, 25, 50].map((n) => (
                   <button
@@ -279,15 +399,50 @@ function App() {
               </div>
             </div>
             <button className="submit" disabled={busy}>
-              {busy ? "Calculating…" : "Compare live routes"}
-              <ArrowRight size={17} />
+              {busy ? (
+                <>
+                  <LoaderCircle className="spin" size={17} />
+                  Comparing routes…
+                </>
+              ) : (
+                <>
+                  Compare live routes
+                  <ArrowRight size={17} />
+                </>
+              )}
             </button>
+            {busy && trip && (
+              <p role="status">
+                Checking roads and forecasts. Previous results stay visible.
+              </p>
+            )}
+            {changed && !busy && !error && (
+              <div className="pending" role="status">
+                Changes haven’t been applied.
+                <button type="button" onClick={() => set(trip.inputs)}>
+                  Undo
+                </button>
+              </div>
+            )}
             {error && (
               <p role="alert">
                 {error} {trip && "Previous results remain visible."}
               </p>
             )}
           </form>
+          {trip && (
+            <nav aria-label="Trip sections">
+              {[
+                ["#planner", "Plan"],
+                ["main", "Map"],
+                ["#results", "Routes"],
+              ].map(([to, label]) => (
+                <button key={to} onClick={() => jump(to)}>
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
           {trip && <Routes {...{ trip, active, select, focus: pin }} />}
         </aside>
         <main>
@@ -326,8 +481,17 @@ function App() {
                   }}
                 />
                 <div className="row ticks">
-                  {["Now", "12h", "24h", "36h", "48h"].map((s) => (
-                    <span key={s}>{s}</span>
+                  {["Now", "12h", "24h", "36h", "48h"].map((s, i) => (
+                    <button
+                      key={s}
+                      aria-pressed={hour === i * 12}
+                      onClick={() => {
+                        slide(i * 12);
+                        toggle(true);
+                      }}
+                    >
+                      {s}
+                    </button>
                   ))}
                 </div>
                 <div className="legend">

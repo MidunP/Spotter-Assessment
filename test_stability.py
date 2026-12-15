@@ -19,6 +19,13 @@ def fixture():
 
 
 class StabilityTests(unittest.TestCase):
+    @patch("providers.requests.get")
+    def test_hourly_limit_message(self, get):
+        get.return_value.status_code = 429
+        get.return_value.text = "Hourly API request limit exceeded."
+        with self.assertRaisesRegex(ValueError, "next hour"):
+            forecasts([(1, 2)], 48)
+
     def setUp(self):
         cache.clear()
 

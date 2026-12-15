@@ -44,3 +44,44 @@ test("live trip", async ({ page }) => {
   await page.waitForTimeout(1500);
   if (process.env.PREVIEW) await page.screenshot({ path: "../work/live.png" });
 });
+test("review a recommendation and undo a draft on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".card").first()).toContainText("Recommended");
+  await expect(page.locator(".why")).toContainText("Lower average");
+  await page.getByRole("button", { name: "Swap cities" }).click();
+  await expect(page.getByLabel("origin")).toHaveValue("Detroit, MI");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByLabel("origin")).toHaveValue("Chicago, IL");
+  await page.getByLabel("destination").fill("Chicago, IL");
+  await page.getByText("Compare live routes").click();
+  await expect(page.getByRole("alert")).toContainText("different cities");
+  await page.getByLabel("destination").fill("Detroit, MI");
+  await page.getByText("+3h", { exact: true }).click();
+  await expect(page.locator(".pending")).toBeVisible();
+  await page.getByText("Undo", { exact: true }).click();
+  await page.locator("nav").getByText("Routes").click();
+  await expect(page.locator(".card").first()).toBeInViewport();
+  await page.locator(".card").nth(1).click();
+  await page.locator(".inspect").click();
+  await expect(page.locator(".point").first()).toBeInViewport();
+  await page.locator("nav").getByText("Map").click();
+  await page.locator(".ticks").getByText("24h").click();
+  await expect(page.getByLabel("Forecast hour")).toHaveValue("24");
+  await page.locator("nav").getByText("Plan").click();
+  await expect(page.getByLabel("origin")).toBeInViewport();
+});
+test("forecast failure preserves the labeled sample", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".card")).toHaveCount(3);
+  await page.route("**/api/plan?*", (route) =>
+    route.fulfill({ status: 422, json: { error: "Forecast unavailable." } }),
+  );
+  await page.getByText("Compare live routes").click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Previous results remain visible",
+  );
+  await expect(page.locator(".badge")).toContainText("Simulated weather");
+  await expect(page.locator(".card")).toHaveCount(3);
+  await expect(page.getByText("Compare live routes")).toBeEnabled();
+});

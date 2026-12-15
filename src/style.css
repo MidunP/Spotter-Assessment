@@ -293,13 +293,13 @@ main,
   padding: 15px 19px;
   border-radius: 15px;
 }
-.panel button {
+.panel .row:first-child button {
   background: #eaf0ff;
   color: #234fb6;
   font-size: 12px;
   padding: 7px 10px;
 }
-.panel button[aria-pressed="false"] {
+.panel .row:first-child button[aria-pressed="false"] {
   background: #eee;
   color: #555;
 }
@@ -402,4 +402,183 @@ main,
 }
 .leaflet-tile-pane {
   filter: saturate(0.42) brightness(1.03);
+}
+nav {
+  display: none;
+}
+.places label span {
+  width: 35px;
+  font-size: 12px;
+  color: #52657c;
+}
+.places input {
+  min-width: 0;
+  flex: 1;
+  margin-right: 32px;
+}
+.places label:focus-within {
+  outline: 2px solid #2454cb;
+}
+.places input:focus {
+  outline: none;
+}
+.fields {
+  margin-bottom: 6px;
+}
+.quick,
+.pending,
+.why,
+.metrics b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.quick {
+  margin-bottom: 10px;
+}
+.quick button,
+.pending button {
+  padding: 6px 10px;
+  font-size: 12px;
+  background: #eff4ff;
+  color: #234eb6;
+}
+.pending {
+  justify-content: space-between;
+  font-size: 12px;
+  color: #885300;
+  margin-top: 10px;
+}
+.metrics b {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.why {
+  border-top: 1px solid #d7e9e3;
+  padding-top: 9px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: #076751;
+  font-weight: 600;
+}
+.why svg {
+  flex-shrink: 0;
+}
+.inspect {
+  width: 100%;
+  color: #204eb5;
+  background: #e5edff;
+  font-size: 13px;
+  margin: -3px 0 13px;
+  padding: 10px;
+}
+.ticks button {
+  padding: 5px 0;
+  font-size: 12px;
+}
+.ticks button[aria-pressed="true"] {
+  color: #204eb5;
+}
+details[open] summary svg {
+  transform: rotate(180deg);
+}
+summary {
+  font-size: 14px;
+  min-height: 42px;
+}
+button:focus-visible,
+summary:focus-visible {
+  outline: 3px solid #296add;
+  outline-offset: 2px;
+}
+.spin {
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}
+@media (max-width: 799px) {
+  nav {
+    display: flex;
+    order: 0;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: #102239;
+    padding: 3px;
+  }
+  nav button {
+    flex: 1;
+    color: white;
+    min-height: 40px;
+  }
+  #results,
+  main,
+  #stops {
+    scroll-margin-top: 48px;
+  }
+  .quick button,
+  .segments button {
+    min-height: 34px;
+  }
+  .card {
+    padding: 12px;
+  }
+  .metrics {
+    line-height: 1.6;
+  }
+  .fields input {
+    font-size: 12px;
+  }
+  .places input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 360px) {
+  .card .row {
+    flex-wrap: wrap;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+  }
+  .panel .row {
+    flex-wrap: wrap;
+  }
+}
+
+.edit {
+  display: inline-flex;
+  padding: 2px 7px;
+  color: #204eb5;
+  margin-left: 6px;
+}
+.ticks button {
+  min-width: 32px;
+  min-height: 28px;
+  color: #52657c;
+}
+.ticks button[aria-pressed="true"] {
+  background: #eaf0ff;
+}
+@media (min-width: 800px) {
+  form,
+  section {
+    padding: 14px 18px;
+  }
+  .card {
+    padding: 10px 12px;
+  }
+  .places {
+    margin: 10px 0;
+  }
+  .metrics {
+    margin: 6px 0;
+  }
 }

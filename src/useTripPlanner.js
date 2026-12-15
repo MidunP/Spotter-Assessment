@@ -8,6 +8,34 @@ const initial = {
   spacing: 25,
   date: nextHour(),
 };
+// Only replay read-only plan requests. Both attempts share one deadline.
+async function fetchPlan(params) {
+  const signal = AbortSignal.timeout(95000);
+  const url = "/api/plan?" + params;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(url, { signal, cache: "no-store" });
+      const json = response.headers
+        .get("content-type")
+        ?.includes("application/json");
+      const retryGateway =
+        !json &&
+        [502, 503, 504].includes(response.status) &&
+        !response.headers.has("Retry-After");
+      if (json) return { ok: response.ok, data: await response.json() };
+      if (!retryGateway || attempt === 1)
+        return {
+          ok: false,
+          data: { error: "Trip service unavailable. Please try again later." },
+        };
+    } catch (error) {
+      if (attempt === 1 || signal.aborted || !(error instanceof TypeError))
+        throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 600));
+  }
+}
+
 export function useTripPlanner() {
   const [form, set] = useState(initial),
     [trip, save] = useState(),
@@ -42,11 +70,8 @@ export function useTripPlanner() {
       });
       if (!demo) params.set("mode", "roads");
       params.delete("date");
-      const response = await fetch("/api/plan?" + params, {
-        signal: AbortSignal.timeout(95000),
-      });
-      let data = await response.json();
-      if (!response.ok) {
+      let { ok, data } = await fetchPlan(params);
+      if (!ok) {
         warn(data.error);
         return;
       }

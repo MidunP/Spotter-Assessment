@@ -84,6 +84,20 @@ npm test
 
 Browser tests start a separate server on port 18927. To use installed Chrome set `$env:BROWSER_CHANNEL='chrome'`. Set `$env:LIVE='1'` to include the network-dependent Chicago–Detroit smoke test. CI runs deterministic checks on pushes and pull requests. The live check depends on provider availability and the number of alternatives returned.
 
+### Hosted acceptance checks
+
+Run these only when live provider calls are appropriate. The checks use three trips and real forecast quotas.
+
+```powershell
+$env:CHECK_URL = "https://haulcast-spotter-midunp.onrender.com/"
+npm test -- evaluator.spec.js
+Remove-Item Env:CHECK_URL
+```
+
+New York to Newark uses a mobile viewport and 10-mile spacing. Dallas to Houston and Chicago to Detroit use 25 and 50 miles respectively. Each check requires three live alternatives, verifies checkpoint spacing, arrival and exposure totals, recomputes the ranking from the summaries and checks map tiles and the +48h control. A provider refusal or fewer than three routes fails this acceptance check even when the UI handles it correctly.
+
+The browser retries a dropped plan connection or an unstructured 502, 503 or 504 once after 600 ms within the original 95-second deadline. A structured Django error, a quota refusal or a Retry-After response stops that retry. The browser never automatically resubmits a forecast batch or score.
+
 ### What the regression tests protect
 
 | Check | Expected behavior |

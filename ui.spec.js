@@ -330,3 +330,36 @@ test("live roads with controlled weather, cache reuse and quota refusal", async 
   await expect(page.locator("input[type=range]")).toHaveCount(0);
   await expect(page.getByText("Recommended", { exact: true })).toHaveCount(0);
 });
+
+for (const failure of ["disconnect", "gateway", "limited", "retry-after"]) {
+  test("plan recovery " + failure, async ({ page }) => {
+    let calls = 0;
+    await page.route("**/api/plan?*", (route) => {
+      calls++;
+      if (calls > 1) return route.continue();
+      if (failure === "disconnect") return route.abort("connectionreset");
+      if (failure === "limited")
+        return route.fulfill({
+          status: 429,
+          json: { error: "Limit reached." },
+        });
+      return route.fulfill({
+        status: 503,
+        headers: failure === "retry-after" ? { "Retry-After": "60" } : {},
+        contentType: "text/html",
+        body: "Service unavailable",
+      });
+    });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.locator(".submit")).toBeEnabled();
+    if (["limited", "retry-after"].includes(failure)) {
+      await expect(page.getByRole("alert")).toContainText(
+        failure === "limited" ? "Limit reached" : "try again later",
+      );
+      expect(calls).toBe(1);
+    } else {
+      await expect(page.locator(".card")).toHaveCount(3, { timeout: 3500 });
+      expect(calls).toBe(2);
+    }
+  });
+}

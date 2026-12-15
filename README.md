@@ -33,7 +33,7 @@ For Docker, run `docker build -t haulcast .` then `docker run --rm -p 8123:8000 
 
 ## How a comparison works
 
-`GET /api/plan` takes `origin`, `destination`, `departure` (Unix seconds), `load`, `spacing` and optional `demo=1`. The JSON contains resolved names, a time anchor, route geometry, checkpoint observations, mileage by risk, 49 heat frames per location and the recommended route ID. A null ID means every option is blocked. Invalid input or upstream failures return a JSON error. `GET /health` checks the web process without consuming provider quota.
+`GET /api/plan` takes `origin`, `destination`, `departure` (Unix seconds), `load`, `spacing` and optional `demo=1`. The JSON contains resolved names, a time anchor, route geometry, checkpoint observations, mileage by risk, 49 heat frames per location and the recommended route ID. The backend returns eligible IDs in priority order in `ranking`. The UI uses the second entry to explain the deciding comparison. A null ID means every option is blocked. Invalid input or upstream failures return a JSON error. `GET /health` checks the web process without consuming provider quota.
 
 | Stage | Implementation |
 | --- | --- |
@@ -69,6 +69,17 @@ npm test
 ```
 
 Browser tests start a separate server on port 18927. To use installed Chrome set `$env:BROWSER_CHANNEL='chrome'`. Set `$env:LIVE='1'` to include the network-dependent Chicago–Detroit smoke test. CI runs deterministic checks on pushes and pull requests. The live check depends on provider availability and the number of alternatives returned.
+
+### What the regression tests protect
+
+| Check | Expected behavior |
+| --- | --- |
+| Change spacing and load on the same roads | Reuse complete hourly observations at shared coordinates for up to ten minutes. Recompute ETAs, exposure, load rules and all 49 heat frames. A 45 mph wind at 30,000 lb is Severe and at 30,001 lb it blocks travel. |
+| Missing wind, rain or snow | Fail a comparison that needs the missing value. Do not cache the incomplete series. A subsequent valid response can recover immediately. |
+| Change departure beyond cached coverage | Fetch the locations that need additional hours. The ten-minute TTL alone is insufficient to establish coverage. |
+| Sweep from hour 0 to hour 48 | A browser test verifies that the canvas changes, card text remains fixed, no second plan is requested and no new gradients are created during the sweep. The map reuses five brushes and projects points after viewport changes. |
+
+Run `python -m unittest test_stability.ForecastReuseTests -v` for the provider tests. Run `npm test -- --grep "scrubbing all"` for the canvas check. Gradient creation is an allocation metric, not a frame-rate measurement. The public forecast provider can still reject cold requests when its quota is exhausted.
 
 ## Deploy
 

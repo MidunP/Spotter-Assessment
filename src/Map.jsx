@@ -38,6 +38,19 @@ function popup(p, id) {
   );
 }
 
+// One reusable, transparent brush per risk level. Scale at draw time.
+function heatBrush(color) {
+  const brush = document.createElement("canvas");
+  brush.width = brush.height = 232;
+  const ctx = brush.getContext("2d");
+  const gradient = ctx.createRadialGradient(116, 116, 0, 116, 116, 116);
+  gradient.addColorStop(0, color + "99");
+  gradient.addColorStop(1, color + "00");
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 232, 232);
+  return brush;
+}
+
 export default function MapView({ trip, active, select, hour, heat, focus }) {
   const [expanded, expand] = useState(false);
   const [aerial, setAerial] = useState(false);
@@ -119,13 +132,17 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
     const canvas = L.DomUtil.create("canvas", "wash", m.getPanes().overlayPane);
     canvas.style.zIndex = "-1";
     const ctx = canvas.getContext("2d");
-    let frame;
-    function draw() {
+    const brushes = colors.map(heatBrush);
+    let frame,
+      radius,
+      visible = [];
+    function project() {
       const size = m.getSize();
-      canvas.width = size.x;
-      canvas.height = size.y;
+      if (canvas.width !== size.x) canvas.width = size.x;
+      if (canvas.height !== size.y) canvas.height = size.y;
+      visible = [];
       L.DomUtil.setPosition(canvas, m.containerPointToLayerPoint([0, 0]));
-      const radius = Math.min(
+      radius = Math.min(
         115,
         Math.max(
           32,
@@ -145,23 +162,28 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
           y > size.y + radius
         )
           continue;
-        const c = colors[levels[paint.current.hour]];
-        const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
-        g.addColorStop(0, c + "99");
-        g.addColorStop(1, c + "00");
-        ctx.fillStyle = g;
-        ctx.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
+        visible.push({ x, y, levels });
+      }
+      refresh();
+    }
+    function draw() {
+      frame = null;
+      if (canvas.hidden) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const { x, y, levels } of visible) {
+        const brush = brushes[levels[paint.current.hour]];
+        ctx.drawImage(brush, x - radius, y - radius, 2 * radius, 2 * radius);
       }
     }
     function refresh() {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(draw);
+      if (frame == null) frame = requestAnimationFrame(draw);
     }
     paint.current = { canvas, refresh, hour: 0 };
-    m.on("moveend resize", refresh);
+    project();
+    m.on("moveend resize", project);
     return () => {
       cancelAnimationFrame(frame);
-      m.off("moveend resize", refresh);
+      m.off("moveend resize", project);
       canvas.remove();
     };
   }, [trip]);

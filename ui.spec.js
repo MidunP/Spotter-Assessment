@@ -113,3 +113,54 @@ test("expand the map, recover missing tiles and switch layers", async ({
   await page.keyboard.press("Escape");
   await expect(page.locator("main")).toHaveCSS("position", "relative");
 });
+test("scrubbing all 49 hours reuses gradients and keeps ETA results stable", async ({
+  page,
+}) => {
+  let plans = 0;
+  page.on("request", (request) => {
+    if (request.url().includes("/api/plan?")) plans++;
+  });
+  await page.addInitScript(() => {
+    window.gradientCount = 0;
+    const original = CanvasRenderingContext2D.prototype.createRadialGradient;
+    CanvasRenderingContext2D.prototype.createRadialGradient = function (
+      ...args
+    ) {
+      window.gradientCount++;
+      return original.apply(this, args);
+    };
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const cards = page.locator(".card");
+  await expect(cards).toHaveCount(3);
+  const before = await cards.allTextContents();
+  const counts = await page.evaluate(async () => {
+    const slider = document.querySelector("input[type=range]");
+    const canvas = document.querySelector(".wash");
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    ).set;
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    await frame();
+    await frame();
+    const initial = canvas.toDataURL();
+    const start = window.gradientCount;
+    for (let h = 1; h <= 48; h++) {
+      set.call(slider, String(h));
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      await frame();
+    }
+    await frame();
+    await frame();
+    return {
+      created: window.gradientCount - start,
+      changed: initial !== canvas.toDataURL(),
+    };
+  });
+  expect(counts.changed).toBe(true);
+  expect(await cards.allTextContents()).toEqual(before);
+  expect(plans).toBe(1);
+  expect(counts.created).toBe(0);
+});

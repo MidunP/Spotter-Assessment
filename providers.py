@@ -14,11 +14,11 @@ lock = Lock()
 last_request = 0
 
 
-def fetch(url, params, service, ttl, *, parse=None):
+def fetch(url, params, service, ttl):
     global last_request
 
     key = hashlib.sha256(str((url, params)).encode()).hexdigest()
-    result = cache.get(key)
+    result = cache.get(key) if ttl else None
     if result is not None:
         return result
     try:
@@ -39,17 +39,17 @@ def fetch(url, params, service, ttl, *, parse=None):
                 raise ValueError(
                     "Hourly forecast limit reached. Try again next hour or use Sample trip."
                 )
-            raise ValueError("Forecast request limit reached. Try later or use Sample trip.")
+            raise ValueError(
+                "Forecast request limit reached. Try later or use Sample trip."
+            )
         response.raise_for_status()
         result = response.json()
     except requests.RequestException as e:
         raise ValueError(
             f"{service} unavailable. Retry shortly or open the sample trip."
         ) from e
-    # A malformed HTTP 200 must not poison retries for the entire cache TTL.
-    if parse is not None:
-        result = parse(result)
-    cache.set(key, result, ttl)
+    if ttl:
+        cache.set(key, result, ttl)
     return result
 
 
@@ -157,10 +157,37 @@ def parse_forecasts(rows, batch):
     return parsed
 
 
+FORECAST_BATCH_SIZE = 40
+FORECAST_TTL = 600
+
+
+def covers(series, first_hour, hours):
+    """Only reuse complete, nonnegative observations covering the requested window."""
+    for offset in range(hours + 1):
+        values = series.get(first_hour + offset * 3600)
+        if not values or any(
+            type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values
+        ):
+            return False
+    return True
+
+
 def forecasts(points, hours):
+    """Cache raw observations per location. Risk depends on load and is never cached."""
     result = {}
-    for i in range(0, len(points), 40):
-        batch = points[i : i + 40]
+    missing = []
+    first_hour = int(time.time() // 3600) * 3600
+    keys = {tuple(p): f"hourly:v1:{p[0]}:{p[1]}" for p in points}
+    cached = cache.get_many(keys.values())
+    for point, key in keys.items():
+        series = cached.get(key)
+        if series and covers(series, first_hour, hours + 1):
+            result[point] = series
+        else:
+            missing.append(point)
+
+    for i in range(0, len(missing), FORECAST_BATCH_SIZE):
+        batch = missing[i : i + FORECAST_BATCH_SIZE]
         params = dict(
             latitude=",".join(str(p[1]) for p in batch),
             longitude=",".join(str(p[0]) for p in batch),
@@ -171,15 +198,17 @@ def forecasts(points, hours):
             wind_speed_unit="mph",
             precipitation_unit="inch",
         )
-        result.update(
-            fetch(
-                "https://api.open-meteo.com/v1/forecast",
-                params,
-                "Forecast",
-                600,
-                parse=lambda rows: parse_forecasts(rows, batch),
-            )
+        rows = fetch("https://api.open-meteo.com/v1/forecast", params, "Forecast", 0)
+        parsed = parse_forecasts(rows, batch)
+        cache.set_many(
+            {
+                keys[p]: series
+                for p, series in parsed.items()
+                if covers(series, first_hour, hours + 1)
+            },
+            FORECAST_TTL,
         )
+        result.update(parsed)
     return result
 
 

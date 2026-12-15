@@ -77,10 +77,15 @@ def summarize(points):
     )
 
 
-def recommend(routes):
+def ranked_ids(routes):
+    """Eligible routes in assessment order. Preserve source order on exact ties."""
     eligible = [r for r in routes if r["peak"] < 4]
 
     def priority(r):
         return (r["exposure"][3], r["exposure"][2], r["average"], r["seconds"])
 
-    return min(eligible, key=priority)["id"] if eligible else None
+    return [r["id"] for r in sorted(eligible, key=priority)]
+
+
+def recommend(routes):
+    return next(iter(ranked_ids(routes)), None)

@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 from time import time
 from providers import locate, alternatives, forecasts, at
-from risk import sample, classify, summarize, recommend
+from risk import sample, classify, summarize, ranked_ids
 
 
 def synthetic(point, hour):
@@ -75,9 +75,11 @@ def plan(origin, destination, departure, load, spacing, demo=False):
         )
         for p in locations
     ]
+    ranking = ranked_ids(routes)
     return dict(
         routes=routes,
-        best=recommend(routes),
+        ranking=ranking,
+        best=ranking[0] if ranking else None,
         heat=heat,
         now=now,
         names=names,

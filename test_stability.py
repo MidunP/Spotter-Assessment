@@ -79,3 +79,83 @@ class StabilityTests(unittest.TestCase):
         del first["location_id"]
         fetch.return_value.json.return_value = [row(1), first]
         self.assertEqual(forecasts([(1, 2), (3, 4)], 48)[(1, 2)][0][0], 10)
+
+
+class ForecastReuseTests(unittest.TestCase):
+    def setUp(self):
+        cache.clear()
+        self.now = 1800000000
+        self.clock = patch("providers.time.time", return_value=self.now)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.addCleanup(cache.clear)
+        self.counts = []
+        self.missing = False
+
+    def response(self, url, params, **kwargs):
+        from unittest.mock import Mock
+
+        n = len(params["latitude"].split(","))
+        self.counts.append(n)
+        hours = params["forecast_hours"]
+        hourly = dict(
+            time=[self.now + i * 3600 for i in range(hours)],
+            wind_speed_10m=[None if self.missing else 45] * hours,
+            rain=[0] * hours,
+            snowfall=[0] * hours,
+        )
+        response = Mock(status_code=200)
+        response.json.return_value = [
+            dict(hourly=hourly, location_id=i) for i in range(n)
+        ]
+        return response
+
+    @patch("providers.requests.get")
+    def test_overlapping_batches_and_longer_horizon(self, get):
+        get.side_effect = self.response
+        points = [(x, 40) for x in range(41)]
+        forecasts(points[:40], 48)
+        forecasts(points[::2], 48)
+        forecasts(points[:1], 72)
+        forecasts(points[:1], 48)
+        self.assertEqual(self.counts, [40, 1, 1])
+
+    @patch("providers.requests.get")
+    def test_missing_hour_is_not_cached(self, get):
+        get.side_effect = self.response
+        self.missing = True
+        with self.assertRaises(ValueError):
+            at(forecasts([(0, 0)], 48)[(0, 0)], self.now)
+        self.missing = False
+        self.assertEqual(at(forecasts([(0, 0)], 48)[(0, 0)], self.now)[0], 45)
+
+    @patch("providers.requests.get")
+    def test_rescore_same_roads_without_refetching(self, get):
+        import json
+        from pathlib import Path
+        from planner import plan
+
+        get.side_effect = self.response
+        roads = json.loads(Path(__file__).with_name("example.json").read_text())
+
+        def locate(city):
+            return ([0, 0] if city == "Start" else [1, 1], city)
+
+        with patch("planner.time", return_value=self.now), patch(
+            "planner.locate", side_effect=locate
+        ), patch("planner.alternatives", return_value=roads):
+            before = plan("Start", "End", self.now, 30000, 25)
+            after = plan("Start", "End", self.now, 30001, 50)
+        self.assertIsNotNone(before["best"])
+        self.assertIsNone(after["best"])
+        self.assertTrue(all(x["levels"] == [4] * 49 for x in after["heat"]))
+        self.assertEqual(self.counts, [34])
+
+    @patch("providers.requests.get")
+    def test_cache_expires_and_rechecks_wind(self, get):
+        get.side_effect = self.response
+        point = (1, 2)
+        forecasts([point], 48)
+        with patch("providers.time.time", return_value=self.now + 601):
+            forecasts([point], 48)
+        self.assertEqual(self.counts, [1, 1])

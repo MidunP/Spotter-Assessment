@@ -38,18 +38,11 @@ const miles = (n) => (n > 0 && n < 0.05 ? "<0.1" : +n.toFixed(1));
 
 function reason(trip) {
   const best = trip.routes[trip.best];
-  const others = trip.routes.filter((a) => a.id !== trip.best && a.peak < 4);
-  if (!others.length)
+  const runner = trip.routes[trip.ranking[1]];
+  if (!runner)
     return trip.routes.length === 1
       ? "Only available route."
       : "Every other route includes a No Travel checkpoint.";
-  const runner = others.sort(
-    (a, b) =>
-      a.exposure[3] - b.exposure[3] ||
-      a.exposure[2] - b.exposure[2] ||
-      a.average - b.average ||
-      a.seconds - b.seconds,
-  )[0];
   const compared = " than Route " + letter(runner.id) + ".";
   for (const i of [3, 2]) {
     const diff = runner.exposure[i] - best.exposure[i];
@@ -73,7 +66,7 @@ function jump(target) {
   document.querySelector(target)?.scrollIntoView({ block: "start" });
 }
 
-function Routes({ trip, active, select, focus }) {
+const Routes = React.memo(function Routes({ trip, active, select, focus }) {
   const r = trip.routes[active];
   const ordered = [...trip.routes].sort(
     (a, b) => Number(b.id === trip.best) - Number(a.id === trip.best),
@@ -89,7 +82,7 @@ function Routes({ trip, active, select, focus }) {
       <p>
         {trip.names.join(" → ")}
         <br />
-        {trip.demo ? "Sample � " : ""}Depart {clock(trip.departure)}
+        {trip.demo ? "Sample · " : ""}Depart {clock(trip.departure)}
         <button className="edit" onClick={() => jump("#planner")}>
           Edit trip
         </button>
@@ -217,7 +210,7 @@ function Routes({ trip, active, select, focus }) {
       </p>
     </section>
   );
-}
+});
 
 function App() {
   const [form, set] = useState(initial),

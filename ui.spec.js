@@ -85,3 +85,31 @@ test("forecast failure preserves the labeled sample", async ({ page }) => {
   await expect(page.locator(".card")).toHaveCount(3);
   await expect(page.getByText("Compare live routes")).toBeEnabled();
 });
+test("expand the map, recover missing tiles and switch layers", async ({
+  page,
+}) => {
+  let offline = true;
+  await page.route("https://basemap.nationalmap.gov/**", (route) =>
+    offline
+      ? route.abort()
+      : route.fulfill({
+          contentType: "image/svg+xml",
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"></svg>',
+        }),
+  );
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".tileWarning")).toBeVisible();
+  offline = false;
+  await page.getByText("Retry", { exact: true }).click();
+  await expect(page.locator(".leaflet-tile-loaded").first()).toBeVisible();
+  await expect(page.locator(".tileWarning")).toHaveCount(0);
+  await page.getByLabel("Full map", { exact: true }).click();
+  await expect(page.locator("main")).toHaveCSS("position", "fixed");
+  await page.getByRole("button", { name: "Aerial" }).click();
+  await expect(page.locator(".leaflet-tile-loaded").first()).toHaveAttribute(
+    "src",
+    /USGSImageryOnly/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("main")).toHaveCSS("position", "relative");
+});

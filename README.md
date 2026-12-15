@@ -76,7 +76,7 @@ Use [Render Blueprints](https://dashboard.render.com/blueprints) with this repos
 
 ## Data and limits
 
-- Roads and sample geometry © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), routed with [OSRM](https://project-osrm.org/docs/v5.24.0/api/). Map tiles © OpenStreetMap contributors. This is an assessment prototype. The driving profile does not enforce truck dimensions, bridge limits, traffic, rest periods or road closures.
+- Roads and sample geometry © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), routed with [OSRM](https://project-osrm.org/docs/v5.24.0/api/). Map and aerial tiles from [USGS The National Map](https://www.usgs.gov/programs/national-geospatial-program/national-map). Switch layers with Map or Aerial. Use Full map to expand and Escape to return. This is an assessment prototype. The driving profile does not enforce truck dimensions, bridge limits, traffic, rest periods or road closures.
 - Weather and geocoding by [Open-Meteo](https://open-meteo.com/en/docs), locations from [GeoNames](https://www.geonames.org/). Forecast risk follows the supplied rubric. It is not a clearance to travel.
-- Cities go to the geocoder, coordinates to routing and weather services, and viewport tile requests to OpenStreetMap. Load is scored on the Django server. GET parameters may appear in access logs.
+- Cities go to the geocoder, coordinates to routing and weather services, and viewport tile requests to USGS. Load is scored on the Django server. GET parameters may appear in access logs.
 - Single-process memory caching lasts 24 hours for city lookups, one hour for roads and ten minutes for weather. Routing requests start at least 1.1 seconds apart per process. Public demo services can throttle or fail. For sustained use, configure a dedicated router via `OSRM_URL`, provision weather and tile capacity, and add shared rate limiting.

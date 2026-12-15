@@ -1,7 +1,7 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { LocateFixed } from "lucide-react";
+import { LocateFixed, Maximize2, Minimize2 } from "lucide-react";
 
 export const levels = ["Low", "Moderate", "High", "Severe", "No Travel"];
 export const colors = ["#099574", "#eab51a", "#ef7625", "#db3649", "#842196"];
@@ -39,6 +39,10 @@ function popup(p, id) {
 }
 
 export default function MapView({ trip, active, select, hour, heat, focus }) {
+  const [expanded, expand] = useState(false);
+  const [aerial, setAerial] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
   const host = useRef(),
     map = useRef(),
     bounds = useRef(),
@@ -47,20 +51,18 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
   const fit = () =>
     map.current.fitBounds(bounds.current, {
       paddingTopLeft: [48, 65],
-      paddingBottomRight: [48, 155],
+      paddingBottomRight: [48, Math.min(225, map.current.getSize().y * 0.39)],
+      maxZoom: 17,
     });
   useEffect(() => {
     const m = (map.current = L.map(host.current, {
       zoomControl: false,
       preferCanvas: true,
       zoomSnap: 0.25,
+      minZoom: 2,
+      maxZoom: 19,
     }));
     L.control.zoom({ position: "topright" }).addTo(m);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution:
-        '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-      maxZoom: 19,
-    }).addTo(m);
     const observer = new ResizeObserver(() => m.invalidateSize());
     observer.observe(host.current);
     return () => {
@@ -68,6 +70,46 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
       m.remove();
     };
   }, []);
+  useEffect(() => {
+    const m = map.current;
+    const service = aerial ? "USGSImageryOnly" : "USGSTopo";
+    setFailed(false);
+    const tiles = L.tileLayer(
+      "https://basemap.nationalmap.gov/arcgis/rest/services/" +
+        service +
+        "/MapServer/tile/{z}/{y}/{x}",
+      {
+        attribution:
+          '<a href="https://www.usgs.gov/programs/national-geospatial-program/national-map">USGS The National Map</a> · <a href="https://www.openstreetmap.org/copyright">© OSM routes</a>',
+        maxNativeZoom: 16,
+        maxZoom: 19,
+        updateWhenIdle: true,
+        keepBuffer: 2,
+      },
+    );
+    let errors = 0;
+    tiles.on("loading", () => {
+      errors = 0;
+    });
+    tiles.on("tileerror", ({ tile }) => {
+      tile.style.visibility = "hidden";
+      errors++;
+    });
+    tiles.on("load", () => setFailed(errors > 0));
+    tiles.addTo(m);
+    return () => {
+      tiles.remove();
+      tiles.off();
+    };
+  }, [aerial, attempt]);
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e) => {
+      if (e.key === "Escape") expand(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [expanded]);
   useEffect(() => {
     const m = map.current;
     bounds.current = L.latLngBounds(
@@ -206,7 +248,30 @@ export default function MapView({ trip, active, select, hour, heat, focus }) {
   }, [focus]);
   return (
     <>
-      <div className="map" ref={host} />
+      <div className={"map" + (aerial ? " aerial" : "")} ref={host} />
+      <button
+        className="fit expand"
+        title={expanded ? "Exit full map (Esc)" : "Full map"}
+        aria-label={expanded ? "Exit full map" : "Full map"}
+        aria-pressed={expanded}
+        onClick={() => expand(!expanded)}
+      >
+        {expanded ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+      </button>
+      <div className="basemap" aria-label="Base map" role="group">
+        <button aria-pressed={!aerial} onClick={() => setAerial(false)}>
+          Map
+        </button>
+        <button aria-pressed={aerial} onClick={() => setAerial(true)}>
+          Aerial
+        </button>
+      </div>
+      {failed && (
+        <div className="tileWarning" role="status">
+          Some map tiles failed to load.
+          <button onClick={() => retry((n) => n + 1)}>Retry</button>
+        </div>
+      )}
       <button className="fit" aria-label="Fit all routes" onClick={fit}>
         <LocateFixed size={18} />
       </button>
